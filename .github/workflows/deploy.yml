@@ -3,6 +3,9 @@ name: Deploy DEV LABS to GitHub Pages
 on:
   push:
     branches: [main]
+  workflow_dispatch:on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
