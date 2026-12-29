@@ -1,0 +1,8 @@
+{
+  "title": "Jarvis Voice Assistant",
+  "slug": "jarvis-voice-assistant",
+  "category": "Electronics",
+  "short_description": "ESP32-S3 voice-controlled assistant with 2.8-inch SPI TFT UI and MCP relay automation.",
+  "seo_title": "Jarvis Voice Assistant \u2014 DEV LABS",
+  "seo_description": "ESP32-S3 hardware build log with touchscreen UI, audio I/O, and wireless relay nodes."
+}

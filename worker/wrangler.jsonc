@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dev-labs-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "dev-labs-db",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "ASSETS",
+      "bucket_name": "dev-labs-assets"
+    }
+  ],
+  "vars": {
+    "ALLOWED_ORIGIN": "https://YOUR_USERNAME.github.io",
+    "ADMIN_EMAIL": "debargha.is.online@gmail.com",
+    "PUBLIC_ASSET_BASE": "https://dev-labs-api.YOUR_SUBDOMAIN.workers.dev"
+  }
+}
