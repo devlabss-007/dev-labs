@@ -3,15 +3,16 @@ name: Deploy DEV LABS to GitHub Pages
 on:
   push:
     branches: [main]
-  workflow_dispatch:on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
   pages: write
   id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
 
 jobs:
   build-and-deploy:
@@ -21,20 +22,25 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+
       - run: npm ci
         working-directory: frontend
+
       - run: npm run build
         working-directory: frontend
         env:
           VITE_API_URL: ${{ vars.VITE_API_URL }}
-          VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || '/' }}
+          VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || '/dev-labs/' }}
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: frontend/dist
+
       - id: deployment
         uses: actions/deploy-pages@v4
