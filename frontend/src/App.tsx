@@ -18,7 +18,7 @@ function readInitialTheme(): ThemeMode {
 }
 
 export default function App() {
-  const [theme] = useState<ThemeMode>(readInitialTheme);
+  const [theme] = useState<ThemeMode>(() => readInitialTheme());
 
   useEffect(() => {
     const root = document.documentElement;
