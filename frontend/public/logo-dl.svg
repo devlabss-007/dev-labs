@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="DEV&#39;S LAB DL Circuit Monogram">
+  <defs>
+    <linearGradient id="dlMetal" x1="12" y1="12" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F4F8FF" />
+      <stop offset="55%" stop-color="#A9B8CC" />
+      <stop offset="100%" stop-color="#75E5FF" />
+    </linearGradient>
+    <linearGradient id="dlCyan" x1="0" y1="0" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00C8FF" />
+      <stop offset="100%" stop-color="#75E5FF" />
+    </linearGradient>
+  </defs>
+  
+  <rect x="8" y="8" width="104" height="104" rx="22" stroke="url(#dlCyan)" stroke-opacity="0.45" stroke-width="2" fill="#080D1A" fill-opacity="0.65" />
+  
+  <path d="M22 30H34L40 24M98 90H86L80 96M98 30H88L82 36" stroke="#00C8FF" stroke-opacity="0.55" stroke-width="2" stroke-linecap="round" />
+  <circle cx="22" cy="30" r="2.5" fill="#75E5FF" />
+  <circle cx="98" cy="90" r="2.5" fill="#75E5FF" />
+  <circle cx="98" cy="30" r="2.5" fill="#00C8FF" />
+  
+  <path d="M26 36H48C61.2548 36 72 46.7452 72 60C72 73.2548 61.2548 84 48 84H26V36Z" stroke="url(#dlMetal)" stroke-width="7" stroke-linejoin="round" />
+  <path d="M36 46V74" stroke="#00C8FF" stroke-width="2.5" stroke-linecap="round" />
+  
+  <path d="M64 36V76H94" stroke="url(#dlCyan)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="94" cy="76" r="4" fill="#00C8FF" />
+</svg>
