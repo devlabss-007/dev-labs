@@ -18,7 +18,7 @@ function readInitialTheme(): ThemeMode {
 }
 
 export default function App() {
-  const [theme] = useState<ThemeMode>(() => readInitialTheme());
+  const [theme, setTheme] = useState<ThemeMode>(() => readInitialTheme());
 
   useEffect(() => {
     const root = document.documentElement;
@@ -27,10 +27,14 @@ export default function App() {
     window.localStorage.setItem('devlabs_theme', theme);
   }, [theme]);
 
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <div className="min-h-screen flex flex-col bg-[var(--bg-primary)] text-[var(--text-main)] transition-colors duration-200">
-        <Navbar />
+        <Navbar theme={theme} onToggleTheme={toggleTheme} />
         <main className="flex-1">
           <Routes>
             <Route path="/" element={<HomePage />} />
