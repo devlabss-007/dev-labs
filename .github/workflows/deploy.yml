@@ -33,19 +33,23 @@ jobs:
           node-version: 20
 
       - name: Install frontend dependencies
-        run: npm install
         working-directory: frontend
+        run: npm ci || npm install
 
-      - name: Add Vite client types
-        run: echo '/// <reference types="vite/client" />' > src/vite-env.d.ts
+      - name: Ensure Vite client types
         working-directory: frontend
+        run: |
+          mkdir -p src
+          if [ ! -f src/vite-env.d.ts ]; then
+            echo '/// <reference types="vite/client" />' > src/vite-env.d.ts
+          fi
 
       - name: Build frontend
-        run: npm run build
         working-directory: frontend
         env:
           VITE_API_URL: ${{ vars.VITE_API_URL }}
           VITE_BASE_PATH: /dev-labs/
+        run: npm run build
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
