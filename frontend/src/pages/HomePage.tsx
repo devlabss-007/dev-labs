@@ -1,9 +1,44 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { GradientWaves } from '../components/GradientWaves';
 
+interface LabMilestone {
+  tag: string;
+  title: string;
+  summary: string;
+  status: string;
+}
+
+const LAB_MILESTONES: LabMilestone[] = [
+  {
+    tag: 'SYSTEM · 01',
+    title: 'Pipeline & Build Stability',
+    summary: 'Automated Vite + React builds and GitHub Pages deployments synced with zero TypeScript regressions.',
+    status: 'Verified',
+  },
+  {
+    tag: 'HARDWARE · 02',
+    title: 'Bench Calibration & Power',
+    summary: 'Regulated 3.3V/5V rails, Li-ion charging safety checks, and multimeter validation before enclosure work.',
+    status: 'Active Bench',
+  },
+  {
+    tag: 'EDGE · 03',
+    title: 'Telemetry & Control Layer',
+    summary: 'Low-latency serial diagnostics, relay switching isolation, and clean D1/Worker API contracts.',
+    status: 'In Progress',
+  },
+  {
+    tag: 'ARCHIVE · 04',
+    title: 'Casebook Documentation',
+    summary: 'Wiring notes, pinouts, and failure postmortems organized inside the dedicated Projects tab.',
+    status: 'Ongoing',
+  },
+];
+
 export function HomePage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -30,11 +65,12 @@ export function HomePage() {
       pointer.y = e.clientY;
       pointer.active = true;
     };
-    const onLeave = () => { pointer.active = false; };
+    const onLeave = () => {
+      pointer.active = false;
+    };
     window.addEventListener('pointermove', onMove, { passive: true });
     document.addEventListener('pointerleave', onLeave);
 
-    // Floating circuit nodes
     const nodes = Array.from({ length: 28 }, (_, i) => ({
       x: (i * 197) % 1400,
       y: (i * 313) % 850,
@@ -48,13 +84,12 @@ export function HomePage() {
       const h = canvas.clientHeight;
       ctx.clearRect(0, 0, w, h);
 
-      // Interactive oscilloscope signal wave reacting to pointer Y & X
       const amp = pointer.active ? 18 + (pointer.y / Math.max(h, 1)) * 42 : 26;
       const freq = pointer.active ? 0.008 + (pointer.x / Math.max(w, 1)) * 0.008 : 0.011;
 
       for (let line = 0; line < 3; line++) {
         ctx.beginPath();
-        const baseY = h * (0.46 + line * 0.045);
+        const baseY = h * (0.36 + line * 0.045);
         for (let x = 0; x <= w; x += 10) {
           const dist = pointer.active ? Math.abs(x - pointer.x) : 9999;
           const boost = Math.exp(-(dist * dist) / 22000) * 34;
@@ -62,16 +97,16 @@ export function HomePage() {
           if (x === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = line === 0
-          ? 'rgba(34, 211, 238, 0.52)'
-          : line === 1
-          ? 'rgba(56, 189, 248, 0.28)'
-          : 'rgba(125, 211, 252, 0.14)';
+        ctx.strokeStyle =
+          line === 0
+            ? 'rgba(34, 211, 238, 0.52)'
+            : line === 1
+            ? 'rgba(56, 189, 248, 0.28)'
+            : 'rgba(125, 211, 252, 0.14)';
         ctx.lineWidth = line === 0 ? 1.8 : 1.1;
         ctx.stroke();
       }
 
-      // Nodes + PCB trace connections
       nodes.forEach((n, idx) => {
         if (!reduced) {
           n.x = (n.x + n.vx + w) % w;
@@ -123,7 +158,7 @@ export function HomePage() {
   }, []);
 
   return (
-    <section className="relative min-h-[calc(100svh-4rem)] flex items-center justify-center overflow-hidden drafting-grid">
+    <section className="relative min-h-[calc(100svh-4rem)] flex flex-col justify-center overflow-hidden drafting-grid">
       <GradientWaves className="absolute inset-0 w-full h-full opacity-45" />
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" aria-hidden="true" />
 
@@ -134,56 +169,89 @@ export function HomePage() {
         preserveAspectRatio="xMidYMid slice"
         aria-hidden="true"
       >
-        <circle cx="720" cy="450" r="260" fill="none" stroke="#22d3ee" strokeDasharray="6 6" strokeWidth="1" />
-        <circle cx="720" cy="450" r="390" fill="none" stroke="#38bdf8" strokeDasharray="3 10" strokeWidth="0.75" />
+        <circle cx="720" cy="400" r="260" fill="none" stroke="#22d3ee" strokeDasharray="6 6" strokeWidth="1" />
+        <circle cx="720" cy="400" r="390" fill="none" stroke="#38bdf8" strokeDasharray="3 10" strokeWidth="0.75" />
         <line x1="720" y1="0" x2="720" y2="900" stroke="#22d3ee" strokeDasharray="4 10" strokeWidth="0.75" />
-        <line x1="0" y1="450" x2="1440" y2="450" stroke="#22d3ee" strokeDasharray="4 10" strokeWidth="0.75" />
+        <line x1="0" y1="400" x2="1440" y2="400" stroke="#22d3ee" strokeDasharray="4 10" strokeWidth="0.75" />
       </svg>
 
-      <div className="relative z-10 max-w-4xl mx-auto px-6 py-20 text-center">
-        <p className="text-[11px] sm:text-xs uppercase tracking-[0.34em] text-cyan-300/90">
-          Interactive Hardware Laboratory · Debargha Pal
-        </p>
-        <h1 className="mt-4 text-5xl sm:text-8xl font-semibold tracking-[0.06em] text-white">
-          DEV LABS
-        </h1>
-        <p className="mt-4 text-lg sm:text-2xl text-cyan-100/85 font-light">
-          Exploring Electronics, Building Ideas
-        </p>
-        <p className="mt-6 max-w-xl mx-auto text-sm sm:text-base text-slate-300 leading-relaxed">
-          Move your cursor or touch across the canvas to modulate the live signal wave.
-          Open the 3D Hardware Casebook to inspect ESP32, Arduino, Robotics &amp; DIY build logs.
-        </p>
+      <div className="relative z-10 max-w-5xl mx-auto w-full px-6 py-16">
+        <div className="max-w-3xl mx-auto text-center">
+          <div className="inline-flex items-center gap-3 px-3.5 py-1.5 rounded-full glass-panel border border-cyan-400/25">
+            <svg className="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M5 4h6a7 7 0 0 1 0 14H5V4Zm4 4v6h2a3 3 0 0 0 0-6H9Z"
+                stroke="currentColor"
+                strokeWidth="1.8"
+              />
+              <circle cx="18" cy="11" r="1.6" fill="currentColor" />
+            </svg>
+            <span className="text-[11px] uppercase tracking-[0.28em] text-cyan-200/90">
+              DEV&apos;S LAB · Debargha Pal
+            </span>
+          </div>
 
-        <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
-          <Link
-            to="/projects"
-            className="px-7 py-3.5 rounded-lg bg-cyan-400 text-slate-950 font-semibold tracking-wide hover:bg-cyan-300 transition shadow-lg shadow-cyan-500/20"
-          >
-            Open Projects Casebook →
-          </Link>
-          <Link
-            to="/about"
-            className="px-6 py-3.5 rounded-lg glass-panel text-white hover:border-cyan-400/50 transition"
-          >
-            About the Lab
-          </Link>
-          <Link
-            to="/contact"
-            className="px-6 py-3.5 rounded-lg border border-slate-700/80 text-slate-200 hover:border-cyan-400/40 hover:text-white transition"
-          >
-            Contact
-          </Link>
+          <h1 className="mt-5 text-5xl sm:text-8xl font-semibold tracking-[0.06em] text-[var(--text-main)]">
+            DEV&apos;S LAB
+          </h1>
+          <p className="mt-4 text-lg sm:text-2xl text-cyan-200/90 font-light">
+            Exploring Electronics, Building Ideas
+          </p>
+          <p className="mt-5 max-w-xl mx-auto text-sm sm:text-base text-[var(--text-muted)] leading-relaxed">
+            Liquid-glass hardware bench with live signal modulation. Full build logs and case studies live
+            inside the dedicated Projects tab.
+          </p>
+
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-4">
+            <Link
+              to="/projects"
+              className="px-7 py-3.5 rounded-lg bg-cyan-400 text-slate-950 font-semibold tracking-wide hover:bg-cyan-300 transition shadow-lg shadow-cyan-500/25"
+            >
+              Open Projects Casebook →
+            </Link>
+            <Link
+              to="/about"
+              className="px-6 py-3.5 rounded-lg glass-panel text-[var(--text-main)] border border-cyan-400/25 hover:border-cyan-300/60 transition"
+            >
+              About &amp; Contact
+            </Link>
+          </div>
         </div>
 
-        <div className="mt-14 inline-flex flex-wrap items-center justify-center gap-x-8 gap-y-2 text-[11px] uppercase tracking-[0.22em] text-slate-400">
-          <span>ESP32 / ESP32-S3</span>
-          <span>•</span>
-          <span>Arduino</span>
-          <span>•</span>
-          <span>Voice Hardware</span>
-          <span>•</span>
-          <span>Relay Automation</span>
+        {/* Lab Milestones (projects stay isolated in /projects) */}
+        <div className="mt-14">
+          <div className="flex items-center justify-between gap-4 mb-4">
+            <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300/90">Lab Milestones</h2>
+            <Link
+              to="/contact"
+              className="text-xs uppercase tracking-[0.2em] text-[var(--text-muted)] hover:text-cyan-300 transition"
+            >
+              Collaborate →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {LAB_MILESTONES.map((item, idx) => {
+              const dimmed = hoveredIdx !== null && hoveredIdx !== idx;
+              return (
+                <article
+                  key={item.tag}
+                  onPointerEnter={() => setHoveredIdx(idx)}
+                  onPointerLeave={() => setHoveredIdx(null)}
+                  className={`glass-panel rounded-xl p-5 border border-cyan-400/20 backdrop-blur-xl transition-all duration-300 ${
+                    dimmed ? 'opacity-45 scale-[0.99]' : 'opacity-100 hover:border-cyan-300/60 hover:-translate-y-0.5'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-cyan-300/80">
+                    <span>{item.tag}</span>
+                    <span className="px-2 py-0.5 rounded bg-cyan-400/10 text-cyan-200">{item.status}</span>
+                  </div>
+                  <h3 className="mt-3 text-base font-semibold text-[var(--text-main)]">{item.title}</h3>
+                  <p className="mt-2 text-xs text-[var(--text-muted)] leading-relaxed">{item.summary}</p>
+                </article>
+              );
+            })}
+          </div>
         </div>
       </div>
     </section>
