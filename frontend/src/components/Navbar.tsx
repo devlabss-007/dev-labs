@@ -3,7 +3,7 @@ import { Link, NavLink } from 'react-router-dom';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import type { ThemeMode } from '../App';
 
-interface NavbarProps {
+export interface NavbarProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
 }
@@ -38,7 +38,6 @@ export function Navbar({ theme, onToggleTheme }: NavbarProps) {
             </span>
           </Link>
 
-          {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-6 text-sm" aria-label="Primary">
             {navItems.map((item) => (
               <NavLink
@@ -66,7 +65,6 @@ export function Navbar({ theme, onToggleTheme }: NavbarProps) {
             </button>
           </nav>
 
-          {/* Mobile Controls */}
           <div className="flex md:hidden items-center gap-2">
             <button
               type="button"
@@ -88,7 +86,6 @@ export function Navbar({ theme, onToggleTheme }: NavbarProps) {
           </div>
         </div>
 
-        {/* Mobile Drawer */}
         {open && (
           <nav
             className="md:hidden border-t border-[var(--border-subtle)] py-3 flex flex-col gap-1.5"
