@@ -32,6 +32,12 @@ export function Footer() {
           >
             @lab.of_devv_
           </a>
+          <Link
+            to="/admin/login"
+            className="text-xs text-[var(--text-muted)]/70 hover:text-cyan-300 transition"
+          >
+            Admin
+          </Link>
         </nav>
       </div>
     </footer>
