@@ -1,6 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Upload, CheckCircle2, Clock, Copy, Trash2, Eye, Send, Undo2 } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  Copy,
+  Eye,
+  Plus,
+  Send,
+  Sparkles,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
 import { apiFetch, setCsrfToken } from '../lib/api';
 
 interface AdminProject {
@@ -15,19 +25,143 @@ interface AdminProject {
   updated_at?: string;
 }
 
+interface ProjectLinkItem {
+  label: string;
+  url: string;
+}
+
 type Tab = 'add' | 'process' | 'published';
+
+const DEFAULT_CONTACT_EMAIL = 'lab.of_devv@yahoo.com';
+const DEFAULT_WHATSAPP = '917044061965';
+const DEFAULT_CODE_REQUEST_NOTE =
+  'Mail me for code — full firmware is kept private to prevent direct copying. Ping on Email or WhatsApp for architecture walkthroughs or collaboration.';
+const DEFAULT_FOOTER_NOTE =
+  'Built at DEV’S LAB · Hardware notes may vary by board revision and power rail tuning.';
+const DEFAULT_DONATE_UPI = 'debargha0765@ibl';
+const DEFAULT_DONATE_QR = `${import.meta.env.BASE_URL || '/'}donate-qr.png`;
+
+const HARDWARE_KEYWORDS = [
+  'ESP32-S3',
+  'ESP32',
+  'BW16',
+  'Arduino',
+  'TFT',
+  'OLED',
+  'TP4056',
+  'Relay',
+  'MOSFET',
+  'Li-Po',
+  'Sensor',
+];
+
+function toSlug(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function cleanMultiline(value: string): string {
+  return value
+    .split('\n')
+    .map((line) => line.replace(/^[-*•\d.)]+\s*/, '').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+function polishSentence(value: string): string {
+  const trimmed = value.trim().replace(/\s+/g, ' ');
+  if (!trimmed) return '';
+  const capitalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+}
+
+function normalizeUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
+function inferLabelFromUrl(url: string): string {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '');
+    if (host.includes('youtube') || host.includes('youtu.be')) return 'YouTube Demo';
+    if (host.includes('github')) return 'Repository';
+    if (host.includes('instagram')) return 'Instagram Reel';
+    return host;
+  } catch {
+    return 'Reference Link';
+  }
+}
+
+function parseLinksInput(raw: string): ProjectLinkItem[] {
+  return raw
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [left, right] = line.includes('|')
+        ? line.split('|')
+        : line.split(/\s+-\s+/);
+      const url = normalizeUrl(right || left || '');
+      const label = (right ? left : '').trim() || inferLabelFromUrl(url);
+      return { label, url };
+    })
+    .filter((item) => Boolean(item.url));
+}
+
+function detectHardwareBadges(text: string, category: string): string[] {
+  const haystack = `${text} ${category}`.toLowerCase();
+  const found = HARDWARE_KEYWORDS.filter((kw) => haystack.includes(kw.toLowerCase()));
+  return Array.from(new Set(found)).slice(0, 5);
+}
 
 export function AdminDashboardPage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>('add');
   const [stats, setStats] = useState<{ total: number; published: number; drafts: number } | null>(null);
   const [projects, setProjects] = useState<AdminProject[]>([]);
+
+  // 1) Project name + metadata
   const [title, setTitle] = useState('');
-  const [shortDesc, setShortDesc] = useState('');
   const [categorySlug, setCategorySlug] = useState('electronics');
-  const [zipFile, setZipFile] = useState<File | null>(null);
+  const [coverImageUrl, setCoverImageUrl] = useState('');
+
+  // 2) Description
+  const [shortDesc, setShortDesc] = useState('');
+
+  // 3) Requirements
+  const [requirements, setRequirements] = useState('');
+
+  // 4) Source Code + Circuit Diagram (private code notice + WhatsApp/Mail)
+  const [diagramUrl, setDiagramUrl] = useState('');
+  const [codeRequestNote, setCodeRequestNote] = useState(DEFAULT_CODE_REQUEST_NOTE);
+  const [whatsappNumber, setWhatsappNumber] = useState(DEFAULT_WHATSAPP);
+
+  // 5) Challenges & 6) Solutions
+  const [challenges, setChallenges] = useState('');
+  const [solutions, setSolutions] = useState('');
+
+  // Attached Links (optional)
+  const [linksRaw, setLinksRaw] = useState('');
+
+  // 7) Default Lab Line (autofilled)
+  const [footerNote, setFooterNote] = useState(DEFAULT_FOOTER_NOTE);
+
+  // 8) Donate UPI ID + QR (autofilled)
+  const [donateUpiId, setDonateUpiId] = useState(DEFAULT_DONATE_UPI);
+  const [donateQrUrl, setDonateQrUrl] = useState(DEFAULT_DONATE_QR);
+
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState('');
+
+  const previewBadges = useMemo(
+    () => detectHardwareBadges(`${title} ${shortDesc} ${requirements}`, categorySlug),
+    [title, shortDesc, requirements, categorySlug],
+  );
 
   const load = async () => {
     const sess = await apiFetch<{ csrfToken: string }>('/api/admin/session');
@@ -51,34 +185,60 @@ export function AdminDashboardPage() {
       return;
     }
     setUploading(true);
-    setMsg(zipFile ? 'Validating ZIP, uploading assets to R2, and queuing in Process tab...' : 'Saving project to Process tab...');
+    setMsg('Auto-decorating project and queuing in Process tab...');
+
+    const polishedTitle = title.trim().replace(/\s+/g, ' ');
+    const polishedDesc = polishSentence(shortDesc);
+    const cleanedReqs = cleanMultiline(requirements);
+    const cleanedChallenges = cleanMultiline(challenges);
+    const cleanedSolutions = cleanMultiline(solutions);
+    const parsedLinks = parseLinksInput(linksRaw);
+    const autoBadges = detectHardwareBadges(
+      `${polishedTitle} ${polishedDesc} ${cleanedReqs}`,
+      categorySlug,
+    );
+
+    const sectionsJson = JSON.stringify({
+      requirements: cleanedReqs,
+      challenges: cleanedChallenges,
+      solutions: cleanedSolutions,
+      links: parsedLinks,
+      autoBadges,
+      footerNote: polishSentence(footerNote || DEFAULT_FOOTER_NOTE),
+      codeRequestNote: (codeRequestNote || DEFAULT_CODE_REQUEST_NOTE).trim(),
+      whatsappNumber: whatsappNumber.replace(/\D/g, ''),
+      contactEmail: DEFAULT_CONTACT_EMAIL,
+      donateUpiId: (donateUpiId || DEFAULT_DONATE_UPI).trim(),
+      donateQrUrl: (donateQrUrl || DEFAULT_DONATE_QR).trim(),
+      diagramUrl: diagramUrl.trim(),
+    });
+
     try {
-      if (zipFile) {
-        const fd = new FormData();
-        fd.append('title', title.trim());
-        fd.append('short_description', shortDesc.trim());
-        fd.append('category_slug', categorySlug);
-        fd.append('zip', zipFile);
-        await apiFetch('/api/admin/projects/upload-zip', { method: 'POST', body: fd });
-      } else {
-        await apiFetch('/api/admin/projects', {
-          method: 'POST',
-          body: JSON.stringify({
-            title: title.trim(),
-            short_description: shortDesc.trim(),
-            category_slug: categorySlug,
-            status: 'draft',
-          }),
-        });
-      }
+      await apiFetch('/api/admin/projects', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: polishedTitle,
+          slug: toSlug(polishedTitle),
+          short_description: polishedDesc,
+          category_slug: categorySlug,
+          cover_image_url: coverImageUrl.trim() || null,
+          sections_json: sectionsJson,
+          status: 'draft',
+        }),
+      });
       setTitle('');
       setShortDesc('');
-      setZipFile(null);
-      setMsg('Project queued in Process tab! Review it there and click Publish when ready.');
+      setRequirements('');
+      setDiagramUrl('');
+      setCoverImageUrl('');
+      setChallenges('');
+      setSolutions('');
+      setLinksRaw('');
+      setMsg('Auto-decorated & queued in Process tab! Review it and click Publish when ready.');
       await load();
       setTab('process');
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Upload failed');
+      setMsg(err instanceof Error ? err.message : 'Save failed');
     } finally {
       setUploading(false);
     }
@@ -90,7 +250,11 @@ export function AdminDashboardPage() {
       method: 'PATCH',
       body: JSON.stringify({ status: next }),
     });
-    setMsg(next === 'published' ? `"${p.title}" is now live on the public website.` : `"${p.title}" moved back to Process.`);
+    setMsg(
+      next === 'published'
+        ? `"${p.title}" is now live on the public website.`
+        : `"${p.title}" moved back to Process.`,
+    );
     await load();
   };
 
@@ -113,13 +277,19 @@ export function AdminDashboardPage() {
 
   const processItems = projects.filter((p) => p.status === 'draft');
   const publishedItems = projects.filter((p) => p.status === 'published');
+  const basePath = import.meta.env.BASE_URL || '/';
+
+  const inputCls =
+    'w-full rounded-xl bg-transparent border border-slate-400/30 px-4 py-2.5 text-sm outline-none focus:border-cyan-400 transition';
 
   return (
     <section className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-xs uppercase tracking-[0.26em] text-cyan-500 dark:text-cyan-400">Private Admin CMS</p>
-          <h1 className="text-3xl font-semibold mt-1">DEV LABS Studio</h1>
+          <p className="text-xs uppercase tracking-[0.26em] text-cyan-500 dark:text-cyan-400">
+            Private Admin CMS
+          </p>
+          <h1 className="text-3xl font-semibold mt-1">DEV&apos;S LAB Studio</h1>
         </div>
         <button onClick={logout} className="ios-glass px-4 py-2 rounded-xl text-sm font-medium">
           Logout
@@ -143,10 +313,10 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* iPhone-style Segmented Control Tabs */}
+      {/* Segmented Control Tabs */}
       <div className="ios-glass p-1.5 rounded-2xl inline-flex flex-wrap gap-1">
         {[
-          { id: 'add', label: 'Add Project', icon: Upload },
+          { id: 'add', label: 'Add Project', icon: Plus },
           { id: 'process', label: `Process (${processItems.length})`, icon: Clock },
           { id: 'published', label: `Published (${publishedItems.length})`, icon: CheckCircle2 },
         ].map((t) => {
@@ -174,39 +344,55 @@ export function AdminDashboardPage() {
       )}
 
       {tab === 'add' && (
-        <form onSubmit={handleAddAndProcess} className="ios-glass rounded-3xl p-6 sm:p-8 space-y-5 max-w-3xl">
-          <h2 className="text-xl font-semibold">Add New Project</h2>
-          <p className="text-sm opacity-75">
-            Enter your title &amp; description, then attach a <code>.zip</code> containing <code>blog.md</code>, <code>images/</code>, <code>videos/</code>, <code>diagrams/</code>, and <code>documents/</code>. Everything processes on the backend and lands in the <strong>Process</strong> tab first.
-          </p>
-          <div className="space-y-4">
+        <form
+          onSubmit={handleAddAndProcess}
+          className="ios-glass rounded-3xl p-6 sm:p-8 space-y-6 max-w-4xl"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-cyan-500/20">
             <div>
-              <label className="block text-xs font-medium mb-1.5 opacity-80">Project Title</label>
+              <h2 className="text-xl font-semibold flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-cyan-400" />
+                Add New Project (Auto-Decorate)
+              </h2>
+              <p className="text-xs opacity-70 mt-1">
+                No R2 / No ZIP required — 1 to 8 structured fields automatically format and queue in{' '}
+                <strong>Process</strong>.
+              </p>
+            </div>
+            {previewBadges.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {previewBadges.map((b) => (
+                  <span
+                    key={b}
+                    className="px-2.5 py-0.5 rounded-full text-[11px] bg-cyan-500/15 text-cyan-400 border border-cyan-500/30"
+                  >
+                    {b}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 1) Project Name & Category */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1.5 opacity-85">
+                1) Project Name
+              </label>
               <input
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Jarvis Voice Assistant"
-                className="w-full rounded-xl bg-transparent border border-slate-400/30 px-4 py-2.5 outline-none focus:border-cyan-400"
+                placeholder="e.g. Jarvis ESP32-S3 Voice Assistant"
+                className={inputCls}
               />
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1.5 opacity-80">Description</label>
-              <textarea
-                required
-                rows={3}
-                value={shortDesc}
-                onChange={(e) => setShortDesc(e.target.value)}
-                placeholder="Short summary of the build, microcontroller, and key features..."
-                className="w-full rounded-xl bg-transparent border border-slate-400/30 px-4 py-2.5 outline-none focus:border-cyan-400"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium mb-1.5 opacity-80">Category</label>
+              <label className="block text-xs font-medium mb-1.5 opacity-85">Category</label>
               <select
                 value={categorySlug}
                 onChange={(e) => setCategorySlug(e.target.value)}
-                className="w-full rounded-xl bg-transparent border border-slate-400/30 px-4 py-2.5 outline-none focus:border-cyan-400"
+                className={inputCls}
               >
                 <option value="arduino">Arduino</option>
                 <option value="electronics">Electronics</option>
@@ -214,27 +400,156 @@ export function AdminDashboardPage() {
                 <option value="robotics">Robotics</option>
               </select>
             </div>
+          </div>
+
+          {/* 2) Description */}
+          <div>
+            <label className="block text-xs font-medium mb-1.5 opacity-85">2) Description</label>
+            <textarea
+              required
+              rows={3}
+              value={shortDesc}
+              onChange={(e) => setShortDesc(e.target.value)}
+              placeholder="Short summary of the build, microcontroller, and key features..."
+              className={inputCls}
+            />
+          </div>
+
+          {/* 3) Requirements */}
+          <div>
+            <label className="block text-xs font-medium mb-1.5 opacity-85">
+              3) Requirements (1 per line)
+            </label>
+            <textarea
+              required
+              rows={4}
+              value={requirements}
+              onChange={(e) => setRequirements(e.target.value)}
+              placeholder={'ESP32-S3\n2.8" SPI TFT\n1000mAh Li-Po + TP4056'}
+              className={inputCls}
+            />
+          </div>
+
+          {/* 4) Source Code + Circuit Diagram */}
+          <div className="rounded-2xl border border-cyan-500/25 bg-cyan-500/5 p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+                4) Source Code + Circuit Diagram (Private Firmware)
+              </span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300">
+                Mail me for code
+              </span>
+            </div>
+            <input
+              value={diagramUrl}
+              onChange={(e) => setDiagramUrl(e.target.value)}
+              placeholder="Circuit diagram image URL (optional)"
+              className={inputCls}
+            />
+            <input
+              value={coverImageUrl}
+              onChange={(e) => setCoverImageUrl(e.target.value)}
+              placeholder="Cover image URL (optional)"
+              className={inputCls}
+            />
+            <input
+              value={whatsappNumber}
+              onChange={(e) => setWhatsappNumber(e.target.value)}
+              placeholder="917044061965"
+              className={inputCls}
+            />
+            <textarea
+              rows={2}
+              value={codeRequestNote}
+              onChange={(e) => setCodeRequestNote(e.target.value)}
+              className={inputCls}
+            />
+          </div>
+
+          {/* 5) Challenges & 6) Solutions */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium mb-1.5 opacity-80">Project ZIP Package (Optional)</label>
-              <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-cyan-500/35 p-8 cursor-pointer hover:border-cyan-400 transition">
-                <Upload className="w-6 h-6 text-cyan-500 mb-2" />
-                <span className="text-sm font-medium">{zipFile ? zipFile.name : 'Click to attach .zip package'}</span>
-                <span className="text-xs opacity-60 mt-1">Supports JPG, PNG, WebP, safe SVG, MP4/WebM (1-2s clips), PDF, Markdown</span>
-                <input
-                  type="file"
-                  accept=".zip"
-                  className="hidden"
-                  onChange={(e) => setZipFile(e.target.files?.[0] || null)}
-                />
+              <label className="block text-xs font-medium mb-1.5 opacity-85">
+                5) Challenges (1 per line)
               </label>
+              <textarea
+                rows={3}
+                value={challenges}
+                onChange={(e) => setChallenges(e.target.value)}
+                placeholder="Brownout on Wi-Fi peak, pin conflict..."
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1.5 opacity-85">
+                6) Solutions (1 per line)
+              </label>
+              <textarea
+                rows={3}
+                value={solutions}
+                onChange={(e) => setSolutions(e.target.value)}
+                placeholder="Added bulk capacitor, remapped SPI pins..."
+                className={inputCls}
+              />
             </div>
           </div>
+
+          {/* Attached Links (Optional) */}
+          <div>
+            <label className="block text-xs font-medium mb-1.5 opacity-85">
+              Attached Links (Optional — 1 per line: <code>Label | https://...</code>)
+            </label>
+            <textarea
+              rows={2}
+              value={linksRaw}
+              onChange={(e) => setLinksRaw(e.target.value)}
+              placeholder={'Demo Video | https://youtube.com/...\nWiring Notes | https://...'}
+              className={inputCls}
+            />
+          </div>
+
+          {/* 7) Default Lab Line */}
+          <div>
+            <label className="block text-xs font-medium mb-1.5 opacity-85">
+              7) Default Lab Line (Autofilled)
+            </label>
+            <input
+              value={footerNote}
+              onChange={(e) => setFooterNote(e.target.value)}
+              className={inputCls}
+            />
+          </div>
+
+          {/* 8) Donate UPI ID + QR */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1.5 opacity-85">
+                8) Donate UPI ID (Autofilled)
+              </label>
+              <input
+                value={donateUpiId}
+                onChange={(e) => setDonateUpiId(e.target.value)}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1.5 opacity-85">
+                8) Donate QR Image Path / URL (Autofilled)
+              </label>
+              <input
+                value={donateQrUrl}
+                onChange={(e) => setDonateQrUrl(e.target.value)}
+                className={inputCls}
+              />
+            </div>
+          </div>
+
           <button
             disabled={uploading}
             type="submit"
             className="px-6 py-3 rounded-xl bg-cyan-500 text-slate-950 font-semibold hover:bg-cyan-400 disabled:opacity-50 transition"
           >
-            {uploading ? 'Processing on Backend...' : 'Upload & Send to Process Tab'}
+            {uploading ? 'Auto-Decorating...' : 'Auto-Decorate & Send to Process Tab →'}
           </button>
         </form>
       )}
@@ -243,18 +558,23 @@ export function AdminDashboardPage() {
         <div className="space-y-4">
           {processItems.length === 0 ? (
             <div className="ios-glass rounded-2xl p-10 text-center opacity-70">
-              No projects waiting in Process. Use <strong>Add Project</strong> to upload a new build.
+              No projects waiting in Process. Use <strong>Add Project</strong> to queue a new build.
             </div>
           ) : (
             processItems.map((p) => (
-              <div key={p.id} className="ios-glass rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+              <div
+                key={p.id}
+                className="ios-glass rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4"
+              >
                 <div>
                   <span className="text-[11px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 font-medium">
                     Ready to Publish
                   </span>
                   <h3 className="text-lg font-semibold mt-1.5">{p.title}</h3>
                   <p className="text-sm opacity-75">{p.short_description}</p>
-                  <div className="text-xs opacity-60 mt-1">/projects/{p.slug} · {p.category || 'Electronics'}</div>
+                  <div className="text-xs opacity-60 mt-1">
+                    /projects/{p.slug} · {p.category || 'Electronics'}
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -290,7 +610,10 @@ export function AdminDashboardPage() {
             </div>
           ) : (
             publishedItems.map((p) => (
-              <div key={p.id} className="ios-glass rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+              <div
+                key={p.id}
+                className="ios-glass rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4"
+              >
                 <div>
                   <span className="text-[11px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-500 font-medium">
                     Live
@@ -301,7 +624,7 @@ export function AdminDashboardPage() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <a
-                    href={`/projects/${p.slug}`}
+                    href={`${basePath}projects/${p.slug}`}
                     target="_blank"
                     rel="noreferrer"
                     className="ios-glass px-3.5 py-2 rounded-xl text-xs flex items-center gap-1"
