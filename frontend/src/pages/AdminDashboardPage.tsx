@@ -33,8 +33,29 @@ interface ProjectLinkItem {
   url: string;
 }
 
+interface VaultPayload {
+  projectCode: string;
+  title: string;
+  slug: string;
+  categorySlug: string;
+  coverImageUrl: string;
+  shortDesc: string;
+  requirements: string;
+  challenges: string;
+  solutions: string;
+  linksRaw: string;
+  diagramUrl: string;
+  codeRequestNote: string;
+  whatsappNumber: string;
+  footerNote: string;
+  donateUpiId: string;
+  donateQrUrl: string;
+  savedAt: string;
+}
+
 type Tab = 'add' | 'process' | 'published';
 
+const VAULT_STORAGE_KEY = 'devslab_project_vault_v1';
 const DEFAULT_CONTACT_EMAIL = 'lab.of_devv@yahoo.com';
 const DEFAULT_WHATSAPP = '917044061965';
 const DEFAULT_CODE_REQUEST_NOTE =
@@ -106,9 +127,7 @@ function parseLinksInput(raw: string): ProjectLinkItem[] {
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      const [left, right] = line.includes('|')
-        ? line.split('|')
-        : line.split(/\s+-\s+/);
+      const [left, right] = line.includes('|') ? line.split('|') : line.split(/\s+-\s+/);
       const url = normalizeUrl(right || left || '');
       const label = (right ? left : '').trim() || inferLabelFromUrl(url);
       return { label, url };
@@ -141,6 +160,39 @@ function fieldToText(val: unknown): string {
   return '';
 }
 
+function readVault(): Record<string, VaultPayload> {
+  try {
+    const raw = localStorage.getItem(VAULT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, VaultPayload>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeVault(keys: string[], payload: VaultPayload) {
+  try {
+    const store = readVault();
+    for (const key of keys) {
+      const clean = key.trim().toLowerCase();
+      if (clean) store[clean] = payload;
+    }
+    localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function findVaultEntry(keys: string[]): VaultPayload | null {
+  const store = readVault();
+  for (const key of keys) {
+    const clean = key.trim().toLowerCase();
+    if (clean && store[clean]) return store[clean];
+  }
+  return null;
+}
+
 export function AdminDashboardPage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>('add');
@@ -149,7 +201,8 @@ export function AdminDashboardPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingStatus, setEditingStatus] = useState<'draft' | 'published'>('draft');
 
-  // 1) Project name + metadata
+  // 1) Project name + code + metadata
+  const [projectCode, setProjectCode] = useState('LAB-001');
   const [title, setTitle] = useState('');
   const [categorySlug, setCategorySlug] = useState('electronics');
   const [coverImageUrl, setCoverImageUrl] = useState('');
@@ -183,13 +236,14 @@ export function AdminDashboardPage() {
   const [msg, setMsg] = useState('');
 
   const previewBadges = useMemo(
-    () => detectHardwareBadges(`${title} ${shortDesc} ${requirements}`, categorySlug),
-    [title, shortDesc, requirements, categorySlug],
+    () => detectHardwareBadges(`${projectCode} ${title} ${shortDesc} ${requirements}`, categorySlug),
+    [projectCode, title, shortDesc, requirements, categorySlug],
   );
 
   const resetForm = () => {
     setEditingId(null);
     setEditingStatus('draft');
+    setProjectCode('LAB-001');
     setTitle('');
     setCategorySlug('electronics');
     setCoverImageUrl('');
@@ -241,31 +295,53 @@ export function AdminDashboardPage() {
 
     const sec = parseSectionsObject(full.sections_json);
     const linksArr = Array.isArray(sec.links) ? (sec.links as ProjectLinkItem[]) : [];
+    const serverReqs = fieldToText(sec.requirements);
+    const serverChallenges = fieldToText(sec.challenges);
+    const serverSolutions = fieldToText(sec.solutions);
+    const serverLinksRaw = linksArr
+      .map((l) => (l.label && l.url ? `${l.label} | ${l.url}` : l.url || ''))
+      .filter(Boolean)
+      .join('\n');
+
+    const codeFromServer = sec.projectCode ? String(sec.projectCode) : '';
+    const backup = findVaultEntry([codeFromServer, full.id, full.slug, toSlug(full.title || '')]);
 
     setEditingId(full.id);
     setEditingStatus(full.status || 'draft');
-    setTitle(full.title || '');
-    setCategorySlug(full.category_slug || (full.category || 'electronics').toLowerCase());
-    setCoverImageUrl(full.cover_image_url ? String(full.cover_image_url) : '');
-    setShortDesc(full.short_description || '');
-    setRequirements(fieldToText(sec.requirements));
-    setDiagramUrl(sec.diagramUrl ? String(sec.diagramUrl) : '');
-    setCodeRequestNote(sec.codeRequestNote ? String(sec.codeRequestNote) : DEFAULT_CODE_REQUEST_NOTE);
-    setWhatsappNumber(sec.whatsappNumber ? String(sec.whatsappNumber) : DEFAULT_WHATSAPP);
-    setChallenges(fieldToText(sec.challenges));
-    setSolutions(fieldToText(sec.solutions));
-    setLinksRaw(
-      linksArr
-        .map((l) => (l.label && l.url ? `${l.label} | ${l.url}` : l.url || ''))
-        .filter(Boolean)
-        .join('\n'),
+    setProjectCode(codeFromServer || backup?.projectCode || 'LAB-001');
+    setTitle(full.title || backup?.title || '');
+    setCategorySlug(
+      full.category_slug || (full.category || backup?.categorySlug || 'electronics').toLowerCase(),
     );
-    setFooterNote(sec.footerNote ? String(sec.footerNote) : DEFAULT_FOOTER_NOTE);
-    setDonateUpiId(sec.donateUpiId ? String(sec.donateUpiId) : DEFAULT_DONATE_UPI);
-    setDonateQrUrl(sec.donateQrUrl ? String(sec.donateQrUrl) : DEFAULT_DONATE_QR);
+    setCoverImageUrl(full.cover_image_url ? String(full.cover_image_url) : backup?.coverImageUrl || '');
+    setShortDesc(full.short_description || backup?.shortDesc || '');
+    setRequirements(serverReqs || backup?.requirements || '');
+    setDiagramUrl(sec.diagramUrl ? String(sec.diagramUrl) : backup?.diagramUrl || '');
+    setCodeRequestNote(
+      sec.codeRequestNote
+        ? String(sec.codeRequestNote)
+        : backup?.codeRequestNote || DEFAULT_CODE_REQUEST_NOTE,
+    );
+    setWhatsappNumber(
+      sec.whatsappNumber ? String(sec.whatsappNumber) : backup?.whatsappNumber || DEFAULT_WHATSAPP,
+    );
+    setChallenges(serverChallenges || backup?.challenges || '');
+    setSolutions(serverSolutions || backup?.solutions || '');
+    setLinksRaw(serverLinksRaw || backup?.linksRaw || '');
+    setFooterNote(sec.footerNote ? String(sec.footerNote) : backup?.footerNote || DEFAULT_FOOTER_NOTE);
+    setDonateUpiId(
+      sec.donateUpiId ? String(sec.donateUpiId) : backup?.donateUpiId || DEFAULT_DONATE_UPI,
+    );
+    setDonateQrUrl(
+      sec.donateQrUrl ? String(sec.donateQrUrl) : backup?.donateQrUrl || DEFAULT_DONATE_QR,
+    );
 
     setTab('add');
-    setMsg(`Editing "${full.title}". Update the fields and click Save Changes.`);
+    setMsg(
+      backup && (!serverReqs || !serverChallenges || !serverSolutions)
+        ? `Editing "${full.title}" — restored missing fields from local backup vault.`
+        : `Editing "${full.title}". Update the fields and click Save Changes.`,
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -276,20 +352,28 @@ export function AdminDashboardPage() {
       return;
     }
     setUploading(true);
-    setMsg(editingId ? 'Saving updated project...' : 'Auto-decorating project and queuing in Process tab...');
+    setMsg(
+      editingId
+        ? 'Saving updated project...'
+        : 'Auto-decorating project and queuing in Process tab...',
+    );
 
     const polishedTitle = title.trim().replace(/\s+/g, ' ');
+    const normalizedCode = (projectCode || 'LAB-001').trim().toUpperCase();
+    const slug = toSlug(polishedTitle);
     const polishedDesc = polishSentence(shortDesc);
     const cleanedReqs = cleanMultiline(requirements);
     const cleanedChallenges = cleanMultiline(challenges);
     const cleanedSolutions = cleanMultiline(solutions);
-    const parsedLinks = parseLinksInput(linksRaw);
+    const cleanedLinksRaw = cleanMultiline(linksRaw);
+    const parsedLinks = parseLinksInput(cleanedLinksRaw);
     const autoBadges = detectHardwareBadges(
-      `${polishedTitle} ${polishedDesc} ${cleanedReqs}`,
+      `${normalizedCode} ${polishedTitle} ${polishedDesc} ${cleanedReqs}`,
       categorySlug,
     );
 
     const sectionsJson = JSON.stringify({
+      projectCode: normalizedCode,
       requirements: cleanedReqs,
       challenges: cleanedChallenges,
       solutions: cleanedSolutions,
@@ -304,10 +388,30 @@ export function AdminDashboardPage() {
       diagramUrl: diagramUrl.trim(),
     });
 
+    const vaultEntry: VaultPayload = {
+      projectCode: normalizedCode,
+      title: polishedTitle,
+      slug,
+      categorySlug,
+      coverImageUrl: coverImageUrl.trim(),
+      shortDesc: polishedDesc,
+      requirements: cleanedReqs,
+      challenges: cleanedChallenges,
+      solutions: cleanedSolutions,
+      linksRaw: cleanedLinksRaw,
+      diagramUrl: diagramUrl.trim(),
+      codeRequestNote: (codeRequestNote || DEFAULT_CODE_REQUEST_NOTE).trim(),
+      whatsappNumber: whatsappNumber.replace(/\D/g, ''),
+      footerNote: polishSentence(footerNote || DEFAULT_FOOTER_NOTE),
+      donateUpiId: (donateUpiId || DEFAULT_DONATE_UPI).trim(),
+      donateQrUrl: (donateQrUrl || DEFAULT_DONATE_QR).trim(),
+      savedAt: new Date().toISOString(),
+    };
+
     try {
       const payload = {
         title: polishedTitle,
-        slug: toSlug(polishedTitle),
+        slug,
         short_description: polishedDesc,
         category_slug: categorySlug,
         cover_image_url: coverImageUrl.trim() || null,
@@ -315,26 +419,36 @@ export function AdminDashboardPage() {
         status: editingId ? editingStatus : 'draft',
       };
 
+      let savedId = editingId || '';
       if (editingId) {
         await apiFetch(`/api/admin/projects/${editingId}`, {
           method: 'PATCH',
           body: JSON.stringify(payload),
         });
-        setMsg(`"${polishedTitle}" updated! Review it in Process and click Publish when ready.`);
+        setMsg(`"${polishedTitle}" (${normalizedCode}) updated & backed up locally.`);
       } else {
-        await apiFetch('/api/admin/projects', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        setMsg('Auto-decorated & queued in Process tab! Review it and click Publish when ready.');
+        const created = await apiFetch<{ id?: string; project?: { id?: string } }>(
+          '/api/admin/projects',
+          {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          },
+        );
+        savedId = created?.id || created?.project?.id || '';
+        setMsg(`Auto-decorated (${normalizedCode}) & queued in Process tab!`);
       }
+
+      writeVault([normalizedCode, savedId, slug], vaultEntry);
 
       const nextTab: Tab = editingId && editingStatus === 'published' ? 'published' : 'process';
       resetForm();
       await load();
       setTab(nextTab);
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Save failed');
+      writeVault([normalizedCode, editingId || '', slug], vaultEntry);
+      setMsg(
+        `${err instanceof Error ? err.message : 'Save failed'} — draft fields saved in local vault (${normalizedCode}).`,
+      );
     } finally {
       setUploading(false);
     }
@@ -412,7 +526,11 @@ export function AdminDashboardPage() {
       {/* Segmented Control Tabs */}
       <div className="ios-glass p-1.5 rounded-2xl inline-flex flex-wrap gap-1">
         {[
-          { id: 'add', label: editingId ? 'Edit Project' : 'Add Project', icon: editingId ? Pencil : Plus },
+          {
+            id: 'add',
+            label: editingId ? 'Edit Project' : 'Add Project',
+            icon: editingId ? Pencil : Plus,
+          },
           { id: 'process', label: `Process (${processItems.length})`, icon: Clock },
           { id: 'published', label: `Published (${publishedItems.length})`, icon: CheckCircle2 },
         ].map((t) => {
@@ -451,8 +569,7 @@ export function AdminDashboardPage() {
                 {editingId ? 'Edit Project (Auto-Decorate)' : 'Add New Project (Auto-Decorate)'}
               </h2>
               <p className="text-xs opacity-70 mt-1">
-                No R2 / No ZIP required — 1 to 8 structured fields automatically format and queue in{' '}
-                <strong>Process</strong>.
+                Project Code + Local Vault backup enabled so fields stay recoverable on Edit.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -483,9 +600,9 @@ export function AdminDashboardPage() {
             </div>
           </div>
 
-          {/* 1) Project Name & Category */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+          {/* 1) Project Name, Project Code & Category */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="sm:col-span-2">
               <label className="block text-xs font-medium mb-1.5 opacity-85">
                 1) Project Name
               </label>
@@ -493,10 +610,24 @@ export function AdminDashboardPage() {
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Jarvis ESP32-S3 Voice Assistant"
+                placeholder="e.g. Pipo Desk Buddy"
                 className={inputCls}
               />
             </div>
+            <div>
+              <label className="block text-xs font-medium mb-1.5 opacity-85">
+                Project Code
+              </label>
+              <input
+                value={projectCode}
+                onChange={(e) => setProjectCode(e.target.value)}
+                placeholder="LAB-001"
+                className={inputCls}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium mb-1.5 opacity-85">Category</label>
               <select
@@ -509,6 +640,17 @@ export function AdminDashboardPage() {
                 <option value="diy-projects">DIY Projects</option>
                 <option value="robotics">Robotics</option>
               </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1.5 opacity-85">
+                Cover Image URL (Optional)
+              </label>
+              <input
+                value={coverImageUrl}
+                onChange={(e) => setCoverImageUrl(e.target.value)}
+                placeholder="https://..."
+                className={inputCls}
+              />
             </div>
           </div>
 
@@ -535,7 +677,7 @@ export function AdminDashboardPage() {
               rows={4}
               value={requirements}
               onChange={(e) => setRequirements(e.target.value)}
-              placeholder={'ESP32-S3\n2.8" SPI TFT\n1000mAh Li-Po + TP4056'}
+              placeholder={'ESP32-S3 SuperMini\nOLED display\nBuzzer module'}
               className={inputCls}
             />
           </div>
@@ -554,12 +696,6 @@ export function AdminDashboardPage() {
               value={diagramUrl}
               onChange={(e) => setDiagramUrl(e.target.value)}
               placeholder="Circuit diagram image URL (optional)"
-              className={inputCls}
-            />
-            <input
-              value={coverImageUrl}
-              onChange={(e) => setCoverImageUrl(e.target.value)}
-              placeholder="Cover image URL (optional)"
               className={inputCls}
             />
             <input
@@ -586,7 +722,7 @@ export function AdminDashboardPage() {
                 rows={3}
                 value={challenges}
                 onChange={(e) => setChallenges(e.target.value)}
-                placeholder="Brownout on Wi-Fi peak, pin conflict..."
+                placeholder="Porting ESP32 pins to ESP32-S3..."
                 className={inputCls}
               />
             </div>
@@ -598,7 +734,7 @@ export function AdminDashboardPage() {
                 rows={3}
                 value={solutions}
                 onChange={(e) => setSolutions(e.target.value)}
-                placeholder="Added bulk capacitor, remapped SPI pins..."
+                placeholder="Mapped I2C/buzzer pins and verified presets..."
                 className={inputCls}
               />
             </div>
