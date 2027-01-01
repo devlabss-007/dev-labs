@@ -20,6 +20,7 @@ interface ProjectSections {
   footerNote?: string;
   codeRequestNote?: string;
   contactEmail?: string;
+  whatsappNumber?: string;
   donateUpiId?: string;
   donateQrUrl?: string;
   diagramUrl?: string;
@@ -29,8 +30,9 @@ interface ProjectSections {
 }
 
 const DEFAULT_CONTACT_EMAIL = 'lab.of_devv@yahoo.com';
+const DEFAULT_WHATSAPP_NUMBER = '917044061965';
 const DEFAULT_CODE_REQUEST_NOTE =
-  'Mail me for code — full firmware is kept private to prevent direct copying. Ping on Email for architecture walkthroughs or collaboration.';
+  'Mail me for code — full firmware is kept private to prevent direct copying. Ping on Email or WhatsApp for architecture walkthroughs or collaboration.';
 const DEFAULT_FOOTER_NOTE =
   'Built at DEV’S LAB · Hardware notes may vary by board revision and power rail tuning.';
 const DEFAULT_DONATE_UPI = 'debargha0765@ibl';
@@ -196,6 +198,9 @@ export function ProjectDetailPage() {
         | string
         | undefined,
       contactEmail: pickSectionValue(nested, ['contactEmail', 'email']) as string | undefined,
+      whatsappNumber: pickSectionValue(nested, ['whatsappNumber', 'whatsapp']) as
+        | string
+        | undefined,
       donateUpiId: pickSectionValue(nested, ['donateUpiId', 'upiId']) as string | undefined,
       donateQrUrl: pickSectionValue(nested, ['donateQrUrl', 'qrUrl']) as string | undefined,
       diagramUrl: pickSectionValue(nested, ['diagramUrl', 'circuitUrl']) as string | undefined,
@@ -253,6 +258,7 @@ export function ProjectDetailPage() {
   const badges = Array.isArray(sections.autoBadges) ? sections.autoBadges : [];
 
   const email = sections.contactEmail || DEFAULT_CONTACT_EMAIL;
+  const whatsappDigits = (sections.whatsappNumber || DEFAULT_WHATSAPP_NUMBER).replace(/\D/g, '');
   const upiId = sections.donateUpiId || DEFAULT_DONATE_UPI;
   const qrCandidates = buildQrCandidates(sections.donateQrUrl);
   const activeQrUrl = qrCandidates[qrIdx];
@@ -261,6 +267,10 @@ export function ProjectDetailPage() {
 
   const mailHref = `mailto:${email}?subject=${encodeURIComponent(`Code Request: ${title}`)}&body=${encodeURIComponent(
     `Hi Debargha,\n\nI saw "${title}" on DEV'S LAB and would like to ask about the firmware / build details.`,
+  )}`;
+
+  const whatsappHref = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
+    `Hi Debargha, I saw "${title}" on DEV'S LAB and want to discuss the build.`,
   )}`;
 
   const copyUpi = async () => {
@@ -403,6 +413,14 @@ export function ProjectDetailPage() {
                 className="px-5 py-2.5 rounded-lg bg-sky-400 text-slate-950 font-semibold text-sm hover:bg-sky-300 transition lab-toggle-btn"
               >
                 Mail me for code ({email})
+              </a>
+              <a
+                href={whatsappHref}
+                target="_blank"
+                rel="noreferrer"
+                className="px-5 py-2.5 rounded-lg glass-panel border border-sky-400/35 text-sky-200 font-semibold text-sm hover:border-sky-300 transition lab-toggle-btn"
+              >
+                WhatsApp me ↗
               </a>
             </div>
 
