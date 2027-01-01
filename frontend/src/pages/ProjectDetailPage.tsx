@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiFetch } from '../lib/api';
 
@@ -8,9 +8,92 @@ interface Asset {
   kind: 'image' | 'video' | 'document' | 'diagram';
 }
 
+interface ProjectLinkItem {
+  label: string;
+  url: string;
+}
+
 interface ProjectSections {
-  code?: string;
+  requirements?: string;
+  challenges?: string;
+  solutions?: string;
+  footerNote?: string;
+  codeRequestNote?: string;
+  whatsappNumber?: string;
+  contactEmail?: string;
+  donateUpiId?: string;
+  donateQrUrl?: string;
+  diagramUrl?: string;
+  links?: ProjectLinkItem[];
+  autoBadges?: string[];
   youtubeUrl?: string;
+}
+
+const DEFAULT_CONTACT_EMAIL = 'lab.of_devv@yahoo.com';
+const DEFAULT_WHATSAPP = '917044061965';
+const DEFAULT_CODE_REQUEST_NOTE =
+  'Mail me for code — full firmware is kept private to prevent direct copying. Ping on Email or WhatsApp for architecture walkthroughs or collaboration.';
+const DEFAULT_FOOTER_NOTE =
+  'Built at DEV’S LAB · Hardware notes may vary by board revision and power rail tuning.';
+const DEFAULT_DONATE_UPI = 'debargha0765@ibl';
+const DEFAULT_DONATE_QR = `${import.meta.env.BASE_URL || '/'}donate-qr.png`;
+
+function toLines(text?: string): string[] {
+  return (text || '')
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function AnimatedSection({
+  children,
+  className = '',
+  delayMs = 0,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  delayMs?: number;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          setVisible(entry.isIntersecting);
+        });
+      },
+      { threshold: 0.14, rootMargin: '0px 0px -40px 0px' },
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      className={className}
+      style={{
+        opacity: visible ? 1 : 0,
+        transform: visible
+          ? 'translate3d(0, 0, 0) scale(1)'
+          : 'translate3d(0, 26px, 0) scale(0.965)',
+        transition: `opacity 480ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms, transform 540ms cubic-bezier(0.16, 1, 0.3, 1) ${delayMs}ms`,
+        willChange: 'transform, opacity',
+      }}
+    >
+      {children}
+    </div>
+  );
 }
 
 export function ProjectDetailPage() {
@@ -18,6 +101,22 @@ export function ProjectDetailPage() {
   const [project, setProject] = useState<Record<string, string> | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(true);
+  const [scrollPct, setScrollPct] = useState(0);
+  const [copiedUpi, setCopiedUpi] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [qrFailed, setQrFailed] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const doc = document.documentElement;
+      const max = doc.scrollHeight - doc.clientHeight;
+      setScrollPct(max > 0 ? Math.min(100, (doc.scrollTop / max) * 100) : 0);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [slug]);
 
   useEffect(() => {
     if (!slug) {
@@ -26,6 +125,7 @@ export function ProjectDetailPage() {
     }
     let active = true;
     setLoading(true);
+    setQrFailed(false);
     apiFetch<{ project: Record<string, string>; assets: Asset[] }>(`/api/projects/${slug}`)
       .then((d) => {
         if (!active) return;
@@ -58,8 +158,8 @@ export function ProjectDetailPage() {
     return (
       <section className="relative min-h-[calc(100svh-4rem)] drafting-grid">
         <div className="max-w-4xl mx-auto px-5 sm:px-6 py-20">
-          <div className="glass-panel rounded-2xl p-12 text-center text-[var(--text-muted)] border border-cyan-400/20">
-            Loading build log...
+          <div className="glass-panel rounded-2xl p-12 text-center text-[var(--text-muted)] border border-cyan-400/20 animate-pulse">
+            Calibrating DEV&apos;S LAB build log...
           </div>
         </div>
       </section>
@@ -89,141 +189,437 @@ export function ProjectDetailPage() {
   const photos = assets.filter((a) => a.kind === 'image');
   const documents = assets.filter((a) => a.kind === 'document');
 
+  const reqLines = toLines(sections.requirements);
+  const challengeLines = toLines(sections.challenges);
+  const solutionLines = toLines(sections.solutions);
+  const links = Array.isArray(sections.links) ? sections.links : [];
+  const badges = Array.isArray(sections.autoBadges) ? sections.autoBadges : [];
+
+  const email = sections.contactEmail || DEFAULT_CONTACT_EMAIL;
+  const wa = (sections.whatsappNumber || DEFAULT_WHATSAPP).replace(/\D/g, '');
+  const upiId = sections.donateUpiId || DEFAULT_DONATE_UPI;
+  const qrUrl = sections.donateQrUrl || DEFAULT_DONATE_QR;
+  const footerNote = sections.footerNote || DEFAULT_FOOTER_NOTE;
+  const codeNote = sections.codeRequestNote || DEFAULT_CODE_REQUEST_NOTE;
+
+  const mailHref = `mailto:${email}?subject=${encodeURIComponent(`Code Request: ${project.title}`)}&body=${encodeURIComponent(
+    `Hi Debargha,\n\nI saw "${project.title}" on DEV'S LAB and would like to ask about the firmware / build details.`,
+  )}`;
+  const waHref = `https://wa.me/${wa}?text=${encodeURIComponent(
+    `Hi Debargha, I checked out "${project.title}" on DEV'S LAB. Mail me / share details for code.`,
+  )}`;
+
+  const copyUpi = async () => {
+    try {
+      await navigator.clipboard.writeText(upiId);
+      setCopiedUpi(true);
+      window.setTimeout(() => setCopiedUpi(false), 1800);
+    } catch {
+      setCopiedUpi(false);
+    }
+  };
+
+  const shareBuild = async () => {
+    const url = window.location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: project.title, url });
+        return;
+      } catch {
+        // fallback to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      setCopiedLink(false);
+    }
+  };
+
   return (
     <section className="relative min-h-[calc(100svh-4rem)] overflow-hidden drafting-grid">
-      <article className="relative z-10 max-w-4xl mx-auto px-5 sm:px-6 py-12 sm:py-16 space-y-10">
-        <Link
-          to="/projects"
-          className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.22em] text-cyan-300 hover:text-cyan-200 transition"
-        >
-          ← Back to Projects Log
-        </Link>
+      {/* Top Signal Scroll Progress Bar */}
+      <div className="sticky top-16 z-30 h-[2px] w-full bg-cyan-950/60 overflow-hidden">
+        <div
+          className="h-full bg-gradient-to-r from-cyan-400 via-sky-300 to-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.85)] transition-[width] duration-150"
+          style={{ width: `${scrollPct}%` }}
+        />
+      </div>
 
-        <header className="glass-panel rounded-2xl p-6 sm:p-8 border border-cyan-400/20 backdrop-blur-xl">
-          <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.24em] text-cyan-300">
-            <span className="h-2 w-2 rounded-full bg-cyan-400" aria-hidden="true" />
-            <span>{project.category || 'Hardware Build'}</span>
-          </div>
-          <h1 className="text-3xl sm:text-5xl font-semibold tracking-tight text-[var(--text-main)] mt-3">
-            {project.title}
-          </h1>
-          <p className="text-[var(--text-muted)] mt-3 text-base sm:text-lg leading-relaxed">
-            {project.short_description}
-          </p>
-        </header>
+      <article className="relative z-10 max-w-4xl mx-auto px-5 sm:px-6 py-12 sm:py-16 space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <Link
+            to="/projects"
+            className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.22em] text-cyan-300 hover:text-cyan-200 transition"
+          >
+            ← Back to Projects Log
+          </Link>
+          <button
+            type="button"
+            onClick={shareBuild}
+            className="px-3.5 py-1.5 rounded-lg glass-panel border border-cyan-400/25 text-xs text-cyan-200 hover:border-cyan-300/70 transition active:scale-95"
+          >
+            {copiedLink ? 'Link Copied ✓' : 'Share Build'}
+          </button>
+        </div>
 
-        {project.cover_image_url && (
-          <div className="rounded-2xl overflow-hidden border border-cyan-400/25 glass-panel shadow-xl shadow-cyan-950/30">
-            <img
-              src={project.cover_image_url}
-              alt={project.title}
-              className="w-full max-h-[520px] object-cover"
-            />
-          </div>
-        )}
-
-        {project.full_content && (
-          <section className="glass-panel rounded-2xl p-6 sm:p-8 border border-cyan-400/20 whitespace-pre-wrap text-[var(--text-main)]/90 leading-8 text-sm sm:text-base">
-            {project.full_content}
-          </section>
-        )}
-
-        {sections.code && (
-          <section className="space-y-3">
-            <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Firmware / Code</h2>
-            <pre className="glass-panel rounded-2xl p-5 sm:p-6 overflow-x-auto text-xs sm:text-sm text-cyan-100 border border-cyan-400/25 bg-slate-950/85">
-              <code>{sections.code}</code>
-            </pre>
-          </section>
-        )}
-
-        {diagrams.length > 0 && (
-          <section className="space-y-4">
-            <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Circuit Diagrams</h2>
-            <div className="space-y-4">
-              {diagrams.map((d) => (
+        {/* 1) Project Name + 2) Description */}
+        <AnimatedSection>
+          <header className="glass-panel rounded-2xl p-6 sm:p-8 border border-cyan-400/25 backdrop-blur-xl space-y-3 hover:border-cyan-300/50 transition duration-300">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.24em] text-cyan-300">
+                <span className="h-2 w-2 rounded-full bg-cyan-400 animate-ping" aria-hidden="true" />
+                <span>{project.category || 'Hardware Build'}</span>
+              </div>
+              {badges.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {badges.map((b) => (
+                    <span
+                      key={b}
+                      className="px-2.5 py-0.5 rounded-full text-[11px] bg-cyan-400/15 text-cyan-200 border border-cyan-400/30"
+                    >
+                      {b}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            <h1 className="text-3xl sm:text-5xl font-semibold tracking-tight text-[var(--text-main)]">
+              {project.title}
+            </h1>
+            <p className="text-[var(--text-muted)] text-base sm:text-lg leading-relaxed">
+              {project.short_description}
+            </p>
+            {project.cover_image_url && (
+              <button
+                type="button"
+                onClick={() => setLightboxSrc(project.cover_image_url || null)}
+                className="group relative block w-full rounded-xl overflow-hidden border border-cyan-400/25 mt-4 shadow-xl shadow-cyan-950/30"
+              >
                 <img
-                  key={d.id}
+                  src={project.cover_image_url}
+                  alt={project.title}
+                  className="w-full max-h-[520px] object-cover transition duration-500 group-hover:scale-[1.03]"
+                />
+                <span className="absolute bottom-3 right-3 px-3 py-1 rounded-md bg-slate-950/75 text-[11px] text-cyan-200 border border-cyan-400/30 opacity-0 group-hover:opacity-100 transition">
+                  Click to zoom
+                </span>
+              </button>
+            )}
+          </header>
+        </AnimatedSection>
+
+        {/* Legacy full_content support (if present) */}
+        {project.full_content && (
+          <AnimatedSection delayMs={40}>
+            <section className="glass-panel rounded-2xl p-6 sm:p-8 border border-cyan-400/20 whitespace-pre-wrap text-[var(--text-main)]/90 leading-8 text-sm sm:text-base">
+              {project.full_content}
+            </section>
+          </AnimatedSection>
+        )}
+
+        {/* 3) Requirements */}
+        <AnimatedSection delayMs={50}>
+          <section className="glass-panel rounded-2xl p-6 border border-cyan-400/20 space-y-3 hover:-translate-y-0.5 transition duration-300">
+            <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">3) Requirements</h2>
+            {reqLines.length > 0 ? (
+              <ul className="space-y-2 text-sm sm:text-base text-[var(--text-main)]">
+                {reqLines.map((item) => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <span className="mt-2 h-1.5 w-1.5 rounded-full bg-cyan-400 shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-[var(--text-muted)]">Listed in build notes.</p>
+            )}
+          </section>
+        </AnimatedSection>
+
+        {/* 4) Source Code + Circuit Diagram (Private Firmware Card) */}
+        <AnimatedSection delayMs={80}>
+          <section className="relative overflow-hidden rounded-2xl p-6 sm:p-8 border-2 border-cyan-400/65 bg-cyan-950/35 backdrop-blur-xl shadow-xl shadow-cyan-500/20 space-y-5 group">
+            <svg
+              className="pointer-events-none absolute -right-10 -top-10 w-52 h-52 text-cyan-400/20 group-hover:text-cyan-300/35 transition-colors duration-500"
+              viewBox="0 0 200 200"
+              fill="none"
+              aria-hidden="true"
+            >
+              <circle cx="100" cy="100" r="78" stroke="currentColor" strokeDasharray="8 6" strokeWidth="1.5" />
+              <circle cx="100" cy="100" r="46" stroke="currentColor" strokeWidth="1" />
+            </svg>
+
+            <div className="relative flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs uppercase tracking-[0.24em] text-cyan-200 font-semibold">
+                4) Source Code + Circuit Diagram
+              </h2>
+              <span className="px-3 py-1 rounded-full text-[11px] font-mono bg-cyan-400/20 text-cyan-200 border border-cyan-300/45 animate-pulse">
+                MAIL ME FOR CODE
+              </span>
+            </div>
+
+            <p className="relative text-sm sm:text-base text-cyan-50/90 leading-relaxed">{codeNote}</p>
+
+            <div className="relative flex flex-wrap gap-3">
+              <a
+                href={mailHref}
+                className="px-5 py-2.5 rounded-lg bg-cyan-400 text-slate-950 font-semibold text-sm hover:bg-cyan-300 hover:-translate-y-0.5 active:scale-95 transition"
+              >
+                Mail me for code ({email})
+              </a>
+              <a
+                href={waHref}
+                target="_blank"
+                rel="noreferrer"
+                className="px-5 py-2.5 rounded-lg glass-panel text-white text-sm border border-emerald-400/45 hover:border-emerald-300 hover:-translate-y-0.5 active:scale-95 transition"
+              >
+                WhatsApp: +{wa}
+              </a>
+            </div>
+
+            {sections.diagramUrl && (
+              <button
+                type="button"
+                onClick={() => setLightboxSrc(sections.diagramUrl || null)}
+                className="relative block w-full overflow-hidden rounded-xl border border-cyan-400/25 group/img"
+              >
+                <img
+                  src={sections.diagramUrl}
+                  alt="Circuit diagram"
+                  className="w-full transition duration-500 group-hover/img:scale-[1.02]"
+                />
+              </button>
+            )}
+
+            {diagrams.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setLightboxSrc(d.url)}
+                className="relative block w-full overflow-hidden rounded-xl border border-cyan-400/25 group/img"
+              >
+                <img
                   src={d.url}
                   alt="Circuit diagram"
                   loading="lazy"
-                  className="w-full rounded-2xl border border-cyan-400/20 glass-panel"
+                  className="w-full transition duration-500 group-hover/img:scale-[1.02]"
                 />
-              ))}
-            </div>
+              </button>
+            ))}
           </section>
+        </AnimatedSection>
+
+        {/* 5) Challenges & 6) Solutions */}
+        <AnimatedSection delayMs={100}>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <section className="glass-panel rounded-2xl p-6 border border-cyan-400/20 space-y-2.5 hover:border-cyan-300/45 transition">
+              <h2 className="text-xs uppercase tracking-[0.24em] text-cyan-300">5) Challenges</h2>
+              {challengeLines.length > 0 ? (
+                <ul className="list-disc list-inside space-y-1.5 text-sm text-[var(--text-main)]">
+                  {challengeLines.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--text-muted)]">No major blockers logged.</p>
+              )}
+            </section>
+
+            <section className="glass-panel rounded-2xl p-6 border border-cyan-400/20 space-y-2.5 hover:border-cyan-300/45 transition">
+              <h2 className="text-xs uppercase tracking-[0.24em] text-cyan-300">6) Solutions</h2>
+              {solutionLines.length > 0 ? (
+                <ul className="list-disc list-inside space-y-1.5 text-sm text-[var(--text-main)]">
+                  {solutionLines.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--text-muted)]">Verified on bench.</p>
+              )}
+            </section>
+          </div>
+        </AnimatedSection>
+
+        {/* Attached Links */}
+        {links.length > 0 && (
+          <AnimatedSection delayMs={110}>
+            <section className="glass-panel rounded-2xl p-6 border border-cyan-400/20 space-y-3">
+              <h2 className="text-xs uppercase tracking-[0.24em] text-cyan-300">Attached Links</h2>
+              <div className="flex flex-wrap gap-3">
+                {links.map((item) => (
+                  <a
+                    key={`${item.label}-${item.url}`}
+                    href={item.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-4 py-2 rounded-lg bg-cyan-400/12 text-cyan-200 border border-cyan-400/30 text-sm hover:border-cyan-300 hover:bg-cyan-400/20 transition"
+                  >
+                    {item.label} ↗
+                  </a>
+                ))}
+              </div>
+            </section>
+          </AnimatedSection>
         )}
 
         {videos.length > 0 && (
-          <section className="space-y-4">
-            <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Demonstration Clips</h2>
-            <div className="space-y-4">
-              {videos.map((v) => (
-                <video
-                  key={v.id}
-                  src={v.url}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  className="w-full rounded-2xl border border-cyan-400/20 glass-panel"
-                />
-              ))}
-            </div>
-          </section>
+          <AnimatedSection>
+            <section className="space-y-4">
+              <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Demonstration Clips</h2>
+              <div className="space-y-4">
+                {videos.map((v) => (
+                  <video
+                    key={v.id}
+                    src={v.url}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="w-full rounded-2xl border border-cyan-400/20 glass-panel"
+                  />
+                ))}
+              </div>
+            </section>
+          </AnimatedSection>
         )}
 
         {photos.length > 0 && (
-          <section className="space-y-4">
-            <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Build Gallery</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {photos.map((p) => (
-                <img
-                  key={p.id}
-                  src={p.url}
-                  alt={project.title}
-                  loading="lazy"
-                  className="rounded-2xl border border-cyan-400/20 glass-panel object-cover w-full h-full"
-                />
-              ))}
-            </div>
-          </section>
+          <AnimatedSection>
+            <section className="space-y-4">
+              <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Build Gallery</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {photos.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setLightboxSrc(p.url)}
+                    className="overflow-hidden rounded-2xl border border-cyan-400/20 glass-panel group"
+                  >
+                    <img
+                      src={p.url}
+                      alt={project.title}
+                      loading="lazy"
+                      className="object-cover w-full h-full transition duration-500 group-hover:scale-105"
+                    />
+                  </button>
+                ))}
+              </div>
+            </section>
+          </AnimatedSection>
         )}
 
         {documents.length > 0 && (
-          <section className="glass-panel rounded-2xl p-6 border border-cyan-400/20 space-y-3">
-            <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Documents &amp; Notes</h2>
-            <ul className="space-y-2 text-sm">
-              {documents.map((doc, idx) => (
-                <li key={doc.id}>
-                  <a
-                    href={doc.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-cyan-300 hover:text-cyan-200 underline underline-offset-4"
-                  >
-                    Attachment {idx + 1} →
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <AnimatedSection>
+            <section className="glass-panel rounded-2xl p-6 border border-cyan-400/20 space-y-3">
+              <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Documents &amp; Notes</h2>
+              <ul className="space-y-2 text-sm">
+                {documents.map((doc, idx) => (
+                  <li key={doc.id}>
+                    <a
+                      href={doc.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-cyan-300 hover:text-cyan-200 underline underline-offset-4"
+                    >
+                      Attachment {idx + 1} →
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </AnimatedSection>
         )}
 
         {sections.youtubeUrl && (
-          <section className="space-y-3">
-            <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Video Walkthrough</h2>
-            <div className="aspect-video rounded-2xl overflow-hidden border border-cyan-400/25 glass-panel">
-              <iframe
-                src={sections.youtubeUrl}
-                title={project.title}
-                className="w-full h-full"
-                loading="lazy"
-                allowFullScreen
-              />
+          <AnimatedSection>
+            <section className="space-y-3">
+              <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Video Walkthrough</h2>
+              <div className="aspect-video rounded-2xl overflow-hidden border border-cyan-400/25 glass-panel">
+                <iframe
+                  src={sections.youtubeUrl}
+                  title={project.title}
+                  className="w-full h-full"
+                  loading="lazy"
+                  allowFullScreen
+                />
+              </div>
+            </section>
+          </AnimatedSection>
+        )}
+
+        {/* 7) Default Lab Line */}
+        <AnimatedSection delayMs={120}>
+          <section className="glass-panel rounded-xl px-5 py-4 border border-cyan-400/15 text-xs sm:text-sm text-[var(--text-muted)]">
+            <span className="uppercase tracking-[0.2em] text-cyan-300 mr-2">7) Lab Note:</span>
+            {footerNote}
+          </section>
+        </AnimatedSection>
+
+        {/* 8) Donate me if you like my project */}
+        <AnimatedSection delayMs={140}>
+          <section className="glass-panel rounded-2xl p-6 sm:p-8 border border-cyan-400/25 flex flex-col sm:flex-row items-center justify-between gap-6 hover:border-cyan-300/55 transition">
+            <div className="space-y-2.5 text-center sm:text-left">
+              <h2 className="text-xs uppercase tracking-[0.24em] text-cyan-300">
+                8) Donate me if you like my project
+              </h2>
+              <p className="text-sm text-[var(--text-muted)]">
+                Support future ESP32, sensor, and enclosure builds directly via UPI.
+              </p>
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 pt-1">
+                <code className="px-3.5 py-2 rounded-lg bg-slate-950/80 border border-cyan-400/25 text-cyan-200 text-sm">
+                  {upiId}
+                </code>
+                <button
+                  type="button"
+                  onClick={copyUpi}
+                  className="px-4 py-2 rounded-lg bg-cyan-400 text-slate-950 font-semibold text-xs hover:bg-cyan-300 active:scale-95 transition"
+                >
+                  {copiedUpi ? 'UPI Copied ✓' : 'Copy UPI ID'}
+                </button>
+              </div>
+            </div>
+
+            <div className="relative w-36 h-36 rounded-xl border border-cyan-400/35 bg-white p-1.5 overflow-hidden shrink-0">
+              {!qrFailed ? (
+                <button
+                  type="button"
+                  onClick={() => setLightboxSrc(qrUrl)}
+                  className="w-full h-full block"
+                >
+                  <img
+                    src={qrUrl}
+                    alt="Donate UPI QR Code"
+                    onError={() => setQrFailed(true)}
+                    className="w-full h-full object-contain"
+                  />
+                </button>
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-[11px] font-medium text-slate-700 text-center px-2">
+                  QR unavailable — copy UPI ID
+                </div>
+              )}
+              <div className="qr-scan-line" aria-hidden="true" />
             </div>
           </section>
-        )}
+        </AnimatedSection>
       </article>
+
+      {/* Lightbox Zoom Modal */}
+      {lightboxSrc && (
+        <div
+          onClick={() => setLightboxSrc(null)}
+          className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <img
+            src={lightboxSrc}
+            alt="Zoomed preview"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[88vh] max-w-[92vw] rounded-2xl border border-cyan-400/40 shadow-2xl"
+          />
+        </div>
+      )}
     </section>
   );
 }
