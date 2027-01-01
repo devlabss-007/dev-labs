@@ -5,11 +5,13 @@ import {
   Clock,
   Copy,
   Eye,
+  Pencil,
   Plus,
   Send,
   Sparkles,
   Trash2,
   Undo2,
+  X,
 } from 'lucide-react';
 import { apiFetch, setCsrfToken } from '../lib/api';
 
@@ -22,6 +24,7 @@ interface AdminProject {
   status: 'draft' | 'published';
   short_description: string;
   cover_image_url?: string | null;
+  sections_json?: string | Record<string, unknown> | null;
   updated_at?: string;
 }
 
@@ -119,11 +122,32 @@ function detectHardwareBadges(text: string, category: string): string[] {
   return Array.from(new Set(found)).slice(0, 5);
 }
 
+function parseSectionsObject(raw: unknown): Record<string, unknown> {
+  if (!raw) return {};
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+  return typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+}
+
+function fieldToText(val: unknown): string {
+  if (Array.isArray(val)) return val.map((v) => String(v ?? '').trim()).filter(Boolean).join('\n');
+  if (typeof val === 'string') return val;
+  return '';
+}
+
 export function AdminDashboardPage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>('add');
   const [stats, setStats] = useState<{ total: number; published: number; drafts: number } | null>(null);
   const [projects, setProjects] = useState<AdminProject[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingStatus, setEditingStatus] = useState<'draft' | 'published'>('draft');
 
   // 1) Project name + metadata
   const [title, setTitle] = useState('');
@@ -163,6 +187,25 @@ export function AdminDashboardPage() {
     [title, shortDesc, requirements, categorySlug],
   );
 
+  const resetForm = () => {
+    setEditingId(null);
+    setEditingStatus('draft');
+    setTitle('');
+    setCategorySlug('electronics');
+    setCoverImageUrl('');
+    setShortDesc('');
+    setRequirements('');
+    setDiagramUrl('');
+    setCodeRequestNote(DEFAULT_CODE_REQUEST_NOTE);
+    setWhatsappNumber(DEFAULT_WHATSAPP);
+    setChallenges('');
+    setSolutions('');
+    setLinksRaw('');
+    setFooterNote(DEFAULT_FOOTER_NOTE);
+    setDonateUpiId(DEFAULT_DONATE_UPI);
+    setDonateQrUrl(DEFAULT_DONATE_QR);
+  };
+
   const load = async () => {
     const sess = await apiFetch<{ csrfToken: string }>('/api/admin/session');
     setCsrfToken(sess.csrfToken);
@@ -178,6 +221,54 @@ export function AdminDashboardPage() {
     load().catch(() => navigate('/admin/login'));
   }, []);
 
+  const handleEdit = async (p: AdminProject) => {
+    setMsg(`Loading "${p.title}" for editing...`);
+    let full: AdminProject = p;
+
+    if (!p.sections_json) {
+      try {
+        const res = await apiFetch<{ project?: AdminProject }>(`/api/admin/projects/${p.id}`);
+        if (res?.project) full = res.project;
+      } catch {
+        try {
+          const pubRes = await apiFetch<{ project?: AdminProject }>(`/api/projects/${p.slug}`);
+          if (pubRes?.project) full = pubRes.project;
+        } catch {
+          // fallback to existing list item
+        }
+      }
+    }
+
+    const sec = parseSectionsObject(full.sections_json);
+    const linksArr = Array.isArray(sec.links) ? (sec.links as ProjectLinkItem[]) : [];
+
+    setEditingId(full.id);
+    setEditingStatus(full.status || 'draft');
+    setTitle(full.title || '');
+    setCategorySlug(full.category_slug || (full.category || 'electronics').toLowerCase());
+    setCoverImageUrl(full.cover_image_url ? String(full.cover_image_url) : '');
+    setShortDesc(full.short_description || '');
+    setRequirements(fieldToText(sec.requirements));
+    setDiagramUrl(sec.diagramUrl ? String(sec.diagramUrl) : '');
+    setCodeRequestNote(sec.codeRequestNote ? String(sec.codeRequestNote) : DEFAULT_CODE_REQUEST_NOTE);
+    setWhatsappNumber(sec.whatsappNumber ? String(sec.whatsappNumber) : DEFAULT_WHATSAPP);
+    setChallenges(fieldToText(sec.challenges));
+    setSolutions(fieldToText(sec.solutions));
+    setLinksRaw(
+      linksArr
+        .map((l) => (l.label && l.url ? `${l.label} | ${l.url}` : l.url || ''))
+        .filter(Boolean)
+        .join('\n'),
+    );
+    setFooterNote(sec.footerNote ? String(sec.footerNote) : DEFAULT_FOOTER_NOTE);
+    setDonateUpiId(sec.donateUpiId ? String(sec.donateUpiId) : DEFAULT_DONATE_UPI);
+    setDonateQrUrl(sec.donateQrUrl ? String(sec.donateQrUrl) : DEFAULT_DONATE_QR);
+
+    setTab('add');
+    setMsg(`Editing "${full.title}". Update the fields and click Save Changes.`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleAddAndProcess = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
@@ -185,7 +276,7 @@ export function AdminDashboardPage() {
       return;
     }
     setUploading(true);
-    setMsg('Auto-decorating project and queuing in Process tab...');
+    setMsg(editingId ? 'Saving updated project...' : 'Auto-decorating project and queuing in Process tab...');
 
     const polishedTitle = title.trim().replace(/\s+/g, ' ');
     const polishedDesc = polishSentence(shortDesc);
@@ -214,29 +305,34 @@ export function AdminDashboardPage() {
     });
 
     try {
-      await apiFetch('/api/admin/projects', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: polishedTitle,
-          slug: toSlug(polishedTitle),
-          short_description: polishedDesc,
-          category_slug: categorySlug,
-          cover_image_url: coverImageUrl.trim() || null,
-          sections_json: sectionsJson,
-          status: 'draft',
-        }),
-      });
-      setTitle('');
-      setShortDesc('');
-      setRequirements('');
-      setDiagramUrl('');
-      setCoverImageUrl('');
-      setChallenges('');
-      setSolutions('');
-      setLinksRaw('');
-      setMsg('Auto-decorated & queued in Process tab! Review it and click Publish when ready.');
+      const payload = {
+        title: polishedTitle,
+        slug: toSlug(polishedTitle),
+        short_description: polishedDesc,
+        category_slug: categorySlug,
+        cover_image_url: coverImageUrl.trim() || null,
+        sections_json: sectionsJson,
+        status: editingId ? editingStatus : 'draft',
+      };
+
+      if (editingId) {
+        await apiFetch(`/api/admin/projects/${editingId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        setMsg(`"${polishedTitle}" updated! Review it in Process and click Publish when ready.`);
+      } else {
+        await apiFetch('/api/admin/projects', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setMsg('Auto-decorated & queued in Process tab! Review it and click Publish when ready.');
+      }
+
+      const nextTab: Tab = editingId && editingStatus === 'published' ? 'published' : 'process';
+      resetForm();
       await load();
-      setTab('process');
+      setTab(nextTab);
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Save failed');
     } finally {
@@ -316,7 +412,7 @@ export function AdminDashboardPage() {
       {/* Segmented Control Tabs */}
       <div className="ios-glass p-1.5 rounded-2xl inline-flex flex-wrap gap-1">
         {[
-          { id: 'add', label: 'Add Project', icon: Plus },
+          { id: 'add', label: editingId ? 'Edit Project' : 'Add Project', icon: editingId ? Pencil : Plus },
           { id: 'process', label: `Process (${processItems.length})`, icon: Clock },
           { id: 'published', label: `Published (${publishedItems.length})`, icon: CheckCircle2 },
         ].map((t) => {
@@ -352,25 +448,39 @@ export function AdminDashboardPage() {
             <div>
               <h2 className="text-xl font-semibold flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-cyan-400" />
-                Add New Project (Auto-Decorate)
+                {editingId ? 'Edit Project (Auto-Decorate)' : 'Add New Project (Auto-Decorate)'}
               </h2>
               <p className="text-xs opacity-70 mt-1">
                 No R2 / No ZIP required — 1 to 8 structured fields automatically format and queue in{' '}
                 <strong>Process</strong>.
               </p>
             </div>
-            {previewBadges.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {previewBadges.map((b) => (
-                  <span
-                    key={b}
-                    className="px-2.5 py-0.5 rounded-full text-[11px] bg-cyan-500/15 text-cyan-400 border border-cyan-500/30"
-                  >
-                    {b}
-                  </span>
-                ))}
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetForm();
+                    setMsg('Edit cancelled.');
+                  }}
+                  className="ios-glass px-3 py-1.5 rounded-xl text-xs flex items-center gap-1 hover:opacity-100 opacity-80"
+                >
+                  <X className="w-3.5 h-3.5" /> Cancel Edit
+                </button>
+              )}
+              {previewBadges.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {previewBadges.map((b) => (
+                    <span
+                      key={b}
+                      className="px-2.5 py-0.5 rounded-full text-[11px] bg-cyan-500/15 text-cyan-400 border border-cyan-500/30"
+                    >
+                      {b}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* 1) Project Name & Category */}
@@ -549,7 +659,13 @@ export function AdminDashboardPage() {
             type="submit"
             className="px-6 py-3 rounded-xl bg-cyan-500 text-slate-950 font-semibold hover:bg-cyan-400 disabled:opacity-50 transition"
           >
-            {uploading ? 'Auto-Decorating...' : 'Auto-Decorate & Send to Process Tab →'}
+            {uploading
+              ? editingId
+                ? 'Saving Changes...'
+                : 'Auto-Decorating...'
+              : editingId
+                ? 'Save Changes & Return →'
+                : 'Auto-Decorate & Send to Process Tab →'}
           </button>
         </form>
       )}
@@ -582,6 +698,12 @@ export function AdminDashboardPage() {
                     className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-sm font-semibold flex items-center gap-1.5 hover:bg-cyan-400"
                   >
                     <Send className="w-4 h-4" /> Publish
+                  </button>
+                  <button
+                    onClick={() => handleEdit(p)}
+                    className="ios-glass px-3 py-2 rounded-xl text-xs flex items-center gap-1 text-cyan-300"
+                  >
+                    <Pencil className="w-3.5 h-3.5" /> Edit
                   </button>
                   <button
                     onClick={() => duplicateProject(p.id)}
@@ -631,6 +753,12 @@ export function AdminDashboardPage() {
                   >
                     <Eye className="w-3.5 h-3.5" /> View Live
                   </a>
+                  <button
+                    onClick={() => handleEdit(p)}
+                    className="ios-glass px-3.5 py-2 rounded-xl text-xs flex items-center gap-1 text-cyan-300"
+                  >
+                    <Pencil className="w-3.5 h-3.5" /> Edit
+                  </button>
                   <button
                     onClick={() => togglePublish(p)}
                     className="ios-glass px-3.5 py-2 rounded-xl text-xs flex items-center gap-1"
