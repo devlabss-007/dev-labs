@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ChevronDown } from 'lucide-react';
 import { GradientWaves } from '../components/GradientWaves';
-import { MenuFromButton } from '../lib/labMotion';
 
 interface LabMilestone {
   tag: string;
@@ -36,6 +36,59 @@ const LAB_MILESTONES: LabMilestone[] = [
     status: 'Ongoing',
   },
 ];
+
+function QuickMenuButton({
+  label = 'Quick Menu',
+  items,
+}: {
+  label?: string;
+  items: { label: string; href: string }[];
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  return (
+    <div ref={wrapRef} className="relative inline-block">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl glass-panel border border-sky-400/30 text-xs sm:text-sm text-sky-100 hover:border-sky-300 lab-toggle-btn"
+      >
+        <span>{label}</span>
+        <ChevronDown
+          className={`w-4 h-4 transition-transform duration-300 ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 mt-2 w-56 rounded-2xl glass-panel border border-sky-400/35 p-1.5 shadow-2xl z-40 lab-menu-pop">
+          {items.map((item) => (
+            <a
+              key={item.label}
+              href={item.href}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setOpen(false)}
+              className="block px-3.5 py-2 rounded-xl text-xs sm:text-sm text-sky-100 hover:bg-sky-400/15 transition"
+            >
+              {item.label} ↗
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function HomePage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -193,7 +246,7 @@ export function HomePage() {
 
       <div className="relative z-10 max-w-5xl mx-auto w-full px-6 py-16">
         <div className="flex justify-end mb-4">
-          <MenuFromButton
+          <QuickMenuButton
             label="Quick Menu"
             items={[
               { label: 'Mail Lab', href: 'mailto:lab.of_devv@yahoo.com' },
