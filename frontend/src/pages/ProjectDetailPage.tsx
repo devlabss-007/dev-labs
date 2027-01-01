@@ -34,7 +34,19 @@ const DEFAULT_CODE_REQUEST_NOTE =
 const DEFAULT_FOOTER_NOTE =
   'Built at DEV’S LAB · Hardware notes may vary by board revision and power rail tuning.';
 const DEFAULT_DONATE_UPI = 'debargha0765@ibl';
-const DEFAULT_DONATE_QR = `${import.meta.env.BASE_URL || '/'}donate-qr.png`;
+
+function buildQrCandidates(customUrl?: string): string[] {
+  const base = import.meta.env.BASE_URL || '/';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  const list = [
+    customUrl?.trim(),
+    `${normalizedBase}donate-qr.png`,
+    './donate-qr.png',
+    '/dev-labs/donate-qr.png',
+    '/donate-qr.png',
+  ].filter((u): u is string => Boolean(u));
+  return Array.from(new Set(list));
+}
 
 function toLines(value: unknown): string[] {
   if (Array.isArray(value)) {
@@ -49,10 +61,7 @@ function toLines(value: unknown): string[] {
   return [];
 }
 
-function pickSectionValue(
-  raw: Record<string, unknown>,
-  keys: string[],
-): unknown {
+function pickSectionValue(raw: Record<string, unknown>, keys: string[]): unknown {
   for (const k of keys) {
     if (raw[k] !== undefined && raw[k] !== null && String(raw[k]).trim() !== '') {
       return raw[k];
@@ -117,7 +126,7 @@ export function ProjectDetailPage() {
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
-  const [qrFailed, setQrFailed] = useState(false);
+  const [qrIdx, setQrIdx] = useState(0);
 
   useEffect(() => {
     if (!slug) {
@@ -126,7 +135,7 @@ export function ProjectDetailPage() {
     }
     let active = true;
     setLoading(true);
-    setQrFailed(false);
+    setQrIdx(0);
     apiFetch<{ project: Record<string, unknown>; assets: Asset[] }>(`/api/projects/${slug}`)
       .then((d) => {
         if (!active) return;
@@ -200,7 +209,7 @@ export function ProjectDetailPage() {
     return (
       <section className="relative min-h-[calc(100svh-4rem)] drafting-grid">
         <div className="max-w-4xl mx-auto px-5 sm:px-6 py-20">
-          <div className="glass-panel rounded-2xl p-12 text-center text-[var(--text-muted)] border border-cyan-400/20">
+          <div className="glass-panel rounded-2xl p-12 text-center text-[var(--text-muted)] border border-sky-400/20">
             Loading build log...
           </div>
         </div>
@@ -212,11 +221,11 @@ export function ProjectDetailPage() {
     return (
       <section className="relative min-h-[calc(100svh-4rem)] drafting-grid">
         <div className="max-w-4xl mx-auto px-5 sm:px-6 py-20 text-center space-y-5">
-          <div className="glass-panel rounded-2xl p-12 border border-cyan-400/20">
+          <div className="glass-panel rounded-2xl p-12 border border-sky-400/20">
             <p className="text-[var(--text-muted)]">Project not found.</p>
             <Link
               to="/projects"
-              className="mt-5 inline-flex px-5 py-2.5 rounded-lg bg-cyan-400 text-slate-950 font-semibold text-sm hover:bg-cyan-300 transition"
+              className="mt-5 inline-flex px-5 py-2.5 rounded-lg bg-sky-400 text-slate-950 font-semibold text-sm hover:bg-sky-300 transition"
             >
               ← Back to Projects Log
             </Link>
@@ -245,7 +254,8 @@ export function ProjectDetailPage() {
 
   const email = sections.contactEmail || DEFAULT_CONTACT_EMAIL;
   const upiId = sections.donateUpiId || DEFAULT_DONATE_UPI;
-  const qrUrl = sections.donateQrUrl || DEFAULT_DONATE_QR;
+  const qrCandidates = buildQrCandidates(sections.donateQrUrl);
+  const activeQrUrl = qrCandidates[qrIdx];
   const footerNote = sections.footerNote || DEFAULT_FOOTER_NOTE;
   const codeNote = sections.codeRequestNote || DEFAULT_CODE_REQUEST_NOTE;
 
@@ -288,14 +298,14 @@ export function ProjectDetailPage() {
         <div className="flex items-center justify-between gap-4">
           <Link
             to="/projects"
-            className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.22em] text-cyan-300 hover:text-cyan-200 transition"
+            className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.22em] text-sky-300 hover:text-sky-200 transition"
           >
             ← Back to Projects Log
           </Link>
           <button
             type="button"
             onClick={shareBuild}
-            className="px-3.5 py-1.5 rounded-lg glass-panel border border-cyan-400/25 text-xs text-cyan-200 hover:border-cyan-300/70 transition active:scale-95"
+            className="px-3.5 py-1.5 rounded-lg glass-panel border border-sky-400/25 text-xs text-sky-200 hover:border-sky-300/70 transition lab-toggle-btn"
           >
             {copiedLink ? 'Link Copied ✓' : 'Share Build'}
           </button>
@@ -303,10 +313,10 @@ export function ProjectDetailPage() {
 
         {/* 1) Project Name + 2) Description */}
         <AnimatedSection>
-          <header className="glass-panel rounded-2xl p-6 sm:p-8 border border-cyan-400/25 backdrop-blur-xl space-y-3">
+          <header className="glass-panel rounded-2xl p-6 sm:p-8 border border-sky-400/25 backdrop-blur-xl space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.24em] text-cyan-300">
-                <span className="h-2 w-2 rounded-full bg-cyan-400" aria-hidden="true" />
+              <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.24em] text-sky-300">
+                <span className="h-2 w-2 rounded-full bg-sky-400" aria-hidden="true" />
                 <span>{category}</span>
               </div>
               {badges.length > 0 && (
@@ -314,7 +324,7 @@ export function ProjectDetailPage() {
                   {badges.map((b) => (
                     <span
                       key={b}
-                      className="px-2.5 py-0.5 rounded-full text-[11px] bg-cyan-400/15 text-cyan-200 border border-cyan-400/30"
+                      className="px-2.5 py-0.5 rounded-full text-[11px] bg-sky-400/15 text-sky-200 border border-sky-400/30"
                     >
                       {b}
                     </span>
@@ -334,7 +344,7 @@ export function ProjectDetailPage() {
               <button
                 type="button"
                 onClick={() => setLightboxSrc(coverImageUrl)}
-                className="group relative block w-full rounded-xl overflow-hidden border border-cyan-400/25 mt-4 shadow-xl shadow-cyan-950/30"
+                className="group relative block w-full rounded-xl overflow-hidden border border-sky-400/25 mt-4 shadow-xl shadow-slate-950/40"
               >
                 <img
                   src={coverImageUrl}
@@ -348,47 +358,49 @@ export function ProjectDetailPage() {
 
         {fullContent && (
           <AnimatedSection delayMs={40}>
-            <section className="glass-panel rounded-2xl p-6 sm:p-8 border border-cyan-400/20 whitespace-pre-wrap text-[var(--text-main)]/90 leading-8 text-sm sm:text-base">
+            <section className="glass-panel rounded-2xl p-6 sm:p-8 border border-sky-400/20 whitespace-pre-wrap text-[var(--text-main)]/90 leading-8 text-sm sm:text-base">
               {fullContent}
             </section>
           </AnimatedSection>
         )}
 
         {/* 3) Requirements */}
-        {reqLines.length > 0 && (
-          <AnimatedSection delayMs={50}>
-            <section className="glass-panel rounded-2xl p-6 border border-cyan-400/20 space-y-3">
-              <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">3) Requirements</h2>
+        <AnimatedSection delayMs={50}>
+          <section className="glass-panel rounded-2xl p-6 border border-sky-400/20 space-y-3">
+            <h2 className="text-xs uppercase tracking-[0.26em] text-sky-300">3) Requirements</h2>
+            {reqLines.length > 0 ? (
               <ul className="space-y-2 text-sm sm:text-base text-[var(--text-main)]">
                 {reqLines.map((item) => (
                   <li key={item} className="flex items-start gap-2.5">
-                    <span className="mt-2 h-1.5 w-1.5 rounded-full bg-cyan-400 shrink-0" />
+                    <span className="mt-2 h-1.5 w-1.5 rounded-full bg-sky-400 shrink-0" />
                     <span>{item}</span>
                   </li>
                 ))}
               </ul>
-            </section>
-          </AnimatedSection>
-        )}
+            ) : (
+              <p className="text-sm text-[var(--text-muted)]">Listed in build notes.</p>
+            )}
+          </section>
+        </AnimatedSection>
 
         {/* 4) Source Code + Circuit Diagram */}
         <AnimatedSection delayMs={80}>
-          <section className="relative overflow-hidden rounded-2xl p-6 sm:p-8 border border-cyan-400/45 bg-cyan-950/30 backdrop-blur-xl space-y-5">
+          <section className="relative overflow-hidden rounded-2xl p-6 sm:p-8 border border-sky-400/45 bg-slate-950/60 backdrop-blur-xl space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs uppercase tracking-[0.24em] text-cyan-200 font-semibold">
+              <h2 className="text-xs uppercase tracking-[0.24em] text-sky-200 font-semibold">
                 4) Source Code + Circuit Diagram
               </h2>
-              <span className="px-3 py-1 rounded-full text-[11px] font-mono bg-cyan-400/20 text-cyan-200 border border-cyan-300/40">
+              <span className="px-3 py-1 rounded-full text-[11px] font-mono bg-sky-400/20 text-sky-200 border border-sky-300/40">
                 MAIL ME FOR CODE
               </span>
             </div>
 
-            <p className="text-sm sm:text-base text-cyan-50/90 leading-relaxed">{codeNote}</p>
+            <p className="text-sm sm:text-base text-sky-50/90 leading-relaxed">{codeNote}</p>
 
             <div className="flex flex-wrap gap-3">
               <a
                 href={mailHref}
-                className="px-5 py-2.5 rounded-lg bg-cyan-400 text-slate-950 font-semibold text-sm hover:bg-cyan-300 transition"
+                className="px-5 py-2.5 rounded-lg bg-sky-400 text-slate-950 font-semibold text-sm hover:bg-sky-300 transition lab-toggle-btn"
               >
                 Mail me for code ({email})
               </a>
@@ -398,7 +410,7 @@ export function ProjectDetailPage() {
               <button
                 type="button"
                 onClick={() => setLightboxSrc(sections.diagramUrl || null)}
-                className="block w-full overflow-hidden rounded-xl border border-cyan-400/25"
+                className="block w-full overflow-hidden rounded-xl border border-sky-400/25"
               >
                 <img src={sections.diagramUrl} alt="Circuit diagram" className="w-full" />
               </button>
@@ -409,7 +421,7 @@ export function ProjectDetailPage() {
                 key={d.id}
                 type="button"
                 onClick={() => setLightboxSrc(d.url)}
-                className="block w-full overflow-hidden rounded-xl border border-cyan-400/25"
+                className="block w-full overflow-hidden rounded-xl border border-sky-400/25"
               >
                 <img src={d.url} alt="Circuit diagram" loading="lazy" className="w-full" />
               </button>
@@ -418,38 +430,40 @@ export function ProjectDetailPage() {
         </AnimatedSection>
 
         {/* 5) Challenges & 6) Solutions */}
-        {(challengeLines.length > 0 || solutionLines.length > 0) && (
-          <AnimatedSection delayMs={100}>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {challengeLines.length > 0 && (
-                <section className="glass-panel rounded-2xl p-6 border border-cyan-400/20 space-y-2.5">
-                  <h2 className="text-xs uppercase tracking-[0.24em] text-cyan-300">5) Challenges</h2>
-                  <ul className="list-disc list-inside space-y-1.5 text-sm text-[var(--text-main)]">
-                    {challengeLines.map((c) => (
-                      <li key={c}>{c}</li>
-                    ))}
-                  </ul>
-                </section>
+        <AnimatedSection delayMs={100}>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <section className="glass-panel rounded-2xl p-6 border border-sky-400/20 space-y-2.5">
+              <h2 className="text-xs uppercase tracking-[0.24em] text-sky-300">5) Challenges</h2>
+              {challengeLines.length > 0 ? (
+                <ul className="list-disc list-inside space-y-1.5 text-sm text-[var(--text-main)]">
+                  {challengeLines.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--text-muted)]">No major blockers logged.</p>
               )}
+            </section>
 
-              {solutionLines.length > 0 && (
-                <section className="glass-panel rounded-2xl p-6 border border-cyan-400/20 space-y-2.5">
-                  <h2 className="text-xs uppercase tracking-[0.24em] text-cyan-300">6) Solutions</h2>
-                  <ul className="list-disc list-inside space-y-1.5 text-sm text-[var(--text-main)]">
-                    {solutionLines.map((s) => (
-                      <li key={s}>{s}</li>
-                    ))}
-                  </ul>
-                </section>
+            <section className="glass-panel rounded-2xl p-6 border border-sky-400/20 space-y-2.5">
+              <h2 className="text-xs uppercase tracking-[0.24em] text-sky-300">6) Solutions</h2>
+              {solutionLines.length > 0 ? (
+                <ul className="list-disc list-inside space-y-1.5 text-sm text-[var(--text-main)]">
+                  {solutionLines.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--text-muted)]">Verified on bench.</p>
               )}
-            </div>
-          </AnimatedSection>
-        )}
+            </section>
+          </div>
+        </AnimatedSection>
 
         {links.length > 0 && (
           <AnimatedSection delayMs={110}>
-            <section className="glass-panel rounded-2xl p-6 border border-cyan-400/20 space-y-3">
-              <h2 className="text-xs uppercase tracking-[0.24em] text-cyan-300">Attached Links</h2>
+            <section className="glass-panel rounded-2xl p-6 border border-sky-400/20 space-y-3">
+              <h2 className="text-xs uppercase tracking-[0.24em] text-sky-300">Attached Links</h2>
               <div className="flex flex-wrap gap-3">
                 {links.map((item) => (
                   <a
@@ -457,7 +471,7 @@ export function ProjectDetailPage() {
                     href={item.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-4 py-2 rounded-lg bg-cyan-400/12 text-cyan-200 border border-cyan-400/30 text-sm hover:border-cyan-300 hover:bg-cyan-400/20 transition"
+                    className="px-4 py-2 rounded-lg bg-sky-400/12 text-sky-200 border border-sky-400/30 text-sm hover:border-sky-300 hover:bg-sky-400/20 transition"
                   >
                     {item.label} ↗
                   </a>
@@ -470,7 +484,7 @@ export function ProjectDetailPage() {
         {videos.length > 0 && (
           <AnimatedSection>
             <section className="space-y-4">
-              <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Demonstration Clips</h2>
+              <h2 className="text-xs uppercase tracking-[0.26em] text-sky-300">Demonstration Clips</h2>
               <div className="space-y-4">
                 {videos.map((v) => (
                   <video
@@ -479,7 +493,7 @@ export function ProjectDetailPage() {
                     controls
                     playsInline
                     preload="metadata"
-                    className="w-full rounded-2xl border border-cyan-400/20 glass-panel"
+                    className="w-full rounded-2xl border border-sky-400/20 glass-panel"
                   />
                 ))}
               </div>
@@ -490,14 +504,14 @@ export function ProjectDetailPage() {
         {photos.length > 0 && (
           <AnimatedSection>
             <section className="space-y-4">
-              <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Build Gallery</h2>
+              <h2 className="text-xs uppercase tracking-[0.26em] text-sky-300">Build Gallery</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {photos.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => setLightboxSrc(p.url)}
-                    className="overflow-hidden rounded-2xl border border-cyan-400/20 glass-panel group"
+                    className="overflow-hidden rounded-2xl border border-sky-400/20 glass-panel group"
                   >
                     <img
                       src={p.url}
@@ -514,8 +528,8 @@ export function ProjectDetailPage() {
 
         {documents.length > 0 && (
           <AnimatedSection>
-            <section className="glass-panel rounded-2xl p-6 border border-cyan-400/20 space-y-3">
-              <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Documents &amp; Notes</h2>
+            <section className="glass-panel rounded-2xl p-6 border border-sky-400/20 space-y-3">
+              <h2 className="text-xs uppercase tracking-[0.26em] text-sky-300">Documents &amp; Notes</h2>
               <ul className="space-y-2 text-sm">
                 {documents.map((doc, idx) => (
                   <li key={doc.id}>
@@ -523,7 +537,7 @@ export function ProjectDetailPage() {
                       href={doc.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-cyan-300 hover:text-cyan-200 underline underline-offset-4"
+                      className="text-sky-300 hover:text-sky-200 underline underline-offset-4"
                     >
                       Attachment {idx + 1} →
                     </a>
@@ -537,8 +551,8 @@ export function ProjectDetailPage() {
         {sections.youtubeUrl && (
           <AnimatedSection>
             <section className="space-y-3">
-              <h2 className="text-xs uppercase tracking-[0.26em] text-cyan-300">Video Walkthrough</h2>
-              <div className="aspect-video rounded-2xl overflow-hidden border border-cyan-400/25 glass-panel">
+              <h2 className="text-xs uppercase tracking-[0.26em] text-sky-300">Video Walkthrough</h2>
+              <div className="aspect-video rounded-2xl overflow-hidden border border-sky-400/25 glass-panel">
                 <iframe
                   src={sections.youtubeUrl}
                   title={title}
@@ -553,47 +567,49 @@ export function ProjectDetailPage() {
 
         {/* 7) Default Lab Line */}
         <AnimatedSection delayMs={120}>
-          <section className="glass-panel rounded-xl px-5 py-4 border border-cyan-400/15 text-xs sm:text-sm text-[var(--text-muted)]">
-            <span className="uppercase tracking-[0.2em] text-cyan-300 mr-2">7) Lab Note:</span>
+          <section className="glass-panel rounded-xl px-5 py-4 border border-sky-400/15 text-xs sm:text-sm text-[var(--text-muted)]">
+            <span className="uppercase tracking-[0.2em] text-sky-300 mr-2">7) Lab Note:</span>
             {footerNote}
           </section>
         </AnimatedSection>
 
         {/* 8) Donate me if you like my project */}
         <AnimatedSection delayMs={140}>
-          <section className="glass-panel rounded-2xl p-6 sm:p-8 border border-cyan-400/25 flex flex-col sm:flex-row items-center justify-between gap-6">
+          <section className="glass-panel rounded-2xl p-6 sm:p-8 border border-sky-400/25 flex flex-col sm:flex-row items-center justify-between gap-6">
             <div className="space-y-2.5 text-center sm:text-left">
-              <h2 className="text-xs uppercase tracking-[0.24em] text-cyan-300">
+              <h2 className="text-xs uppercase tracking-[0.24em] text-sky-300">
                 8) Donate me if you like my project
               </h2>
               <p className="text-sm text-[var(--text-muted)]">
                 Support future ESP32, sensor, and enclosure builds directly via UPI.
               </p>
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 pt-1">
-                <code className="px-3.5 py-2 rounded-lg bg-slate-950/80 border border-cyan-400/25 text-cyan-200 text-sm">
+                <code className="px-3.5 py-2 rounded-lg bg-slate-950/80 border border-sky-400/25 text-sky-200 text-sm">
                   {upiId}
                 </code>
                 <button
                   type="button"
                   onClick={copyUpi}
-                  className="px-4 py-2 rounded-lg bg-cyan-400 text-slate-950 font-semibold text-xs hover:bg-cyan-300 active:scale-95 transition"
+                  className="px-4 py-2 rounded-lg bg-sky-400 text-slate-950 font-semibold text-xs hover:bg-sky-300 lab-toggle-btn transition"
                 >
                   {copiedUpi ? 'UPI Copied ✓' : 'Copy UPI ID'}
                 </button>
               </div>
             </div>
 
-            <div className="relative w-36 h-36 rounded-xl border border-cyan-400/35 bg-white p-1.5 overflow-hidden shrink-0">
-              {!qrFailed ? (
+            <div className="relative w-36 h-36 rounded-xl border border-sky-400/35 bg-white p-1.5 overflow-hidden shrink-0">
+              {activeQrUrl ? (
                 <button
                   type="button"
-                  onClick={() => setLightboxSrc(qrUrl)}
+                  onClick={() => setLightboxSrc(activeQrUrl)}
                   className="w-full h-full block"
                 >
                   <img
-                    src={qrUrl}
+                    src={activeQrUrl}
                     alt="Donate UPI QR Code"
-                    onError={() => setQrFailed(true)}
+                    onError={() =>
+                      setQrIdx((prev) => (prev + 1 < qrCandidates.length ? prev + 1 : qrCandidates.length))
+                    }
                     className="w-full h-full object-contain"
                   />
                 </button>
@@ -617,7 +633,7 @@ export function ProjectDetailPage() {
             src={lightboxSrc}
             alt="Zoomed preview"
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[88vh] max-w-[92vw] rounded-2xl border border-cyan-400/40 shadow-2xl"
+            className="max-h-[88vh] max-w-[92vw] rounded-2xl border border-sky-400/40 shadow-2xl"
           />
         </div>
       )}
